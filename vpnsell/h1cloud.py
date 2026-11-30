@@ -110,13 +110,7 @@ class H1CloudClient:
             limit_gb = int(traffic_limit_gb)
             if limit_gb > 0:
                 payload["gb"] = limit_gb
-        # H1Cloud expects a client name here; the API response supplies its
-        # canonical email, which callers must persist for all later operations.
-        payload = {
-            "name": email,
-            "gb": limit_gb,
-            "days": max(1, int(days)),
-        }
+        # The API response supplies the canonical email for later operations.
         return self._client(await self._request(
             "POST", self._clients_path(), json=payload
         ))
