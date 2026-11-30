@@ -44,7 +44,8 @@ async def main() -> None:
     h1 = H1CloudClient(
         settings.h1_api_url,
         settings.h1_api_token,
-        verify_ssl=settings.h1_verify_ssl,
+        server_id=settings.h1_server_id,
+        verify_ssl=True,
         timeout=settings.h1_request_timeout,
     )
     vpn = VPNService(settings, db, h1)
