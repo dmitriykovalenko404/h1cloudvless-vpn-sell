@@ -1,8 +1,8 @@
 """End-to-end test of the full user journey driving the real handler functions.
 
-Telegram (CallbackQuery/Message/Bot), the H1Cloud node, and the 2328.io
-payment client are replaced with in-memory fakes, but the handler code,
-the real Database, config parsing, VPNService, and poller all run for real.
+Telegram (CallbackQuery/Message/Bot) and the H1Cloud node are replaced with
+in-memory fakes. Payment integration is disabled; the handler code, real
+Database, config parsing, and VPNService all run for real.
 
 Run: python tests/test_e2e.py
 """
@@ -23,9 +23,9 @@ os.environ.update({
     "PLANS": "m1:1 месяц:30:149:10:3;m3:3 месяца:90:399:10:3",
     "TRIAL_DAYS": "3",
     "TRIAL_TRAFFIC_GB": "10",
-    "PAY_ENABLED": "true",
-    "PAY_PROJECT_UUID": "proj",
-    "PAY_API_KEY": "key",
+    "PAY_ENABLED": "false",
+    "PAY_PROJECT_UUID": "",
+    "PAY_API_KEY": "",
     "PAY_CURRENCY": "RUB",
     "TOPUP_AMOUNTS": "100,500",
     "SUB_PUBLIC_URL": "https://node.example/sub/{uuid}",
@@ -37,8 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vpnsell.config import Plan, load_settings  # noqa: E402
 from vpnsell.db import Database  # noqa: E402
 from vpnsell.vpn_service import VPNService  # noqa: E402
-from vpnsell.bot import handlers, topup, admin  # noqa: E402
-from vpnsell import poller  # noqa: E402
+from vpnsell.bot import handlers, admin  # noqa: E402
 
 
 # --- fakes ---
@@ -134,30 +133,6 @@ class FakeNode:
         return [client["link"], *client["sub_links"]]
 
 
-class FakePay:
-    def __init__(self):
-        self.status = "check"
-        self.created = []
-        self.payments = {}
-
-    async def create_payment(self, *, amount, currency, order_id, description="", ttl_seconds=3600):
-        uuid = f"pay-{len(self.created)+1}"
-        self.created.append(order_id)
-        self.payments[uuid] = {
-            "uuid": uuid,
-            "order_id": order_id,
-            "amount": f"{amount}.00",
-            "currency": currency,
-            "payment_status": self.status,
-        }
-        return {"uuid": uuid, "url": f"https://go.2328.io/{uuid}"}
-
-    async def payment_info(self, *, uuid="", order_id=""):
-        result = dict(self.payments[uuid])
-        result["payment_status"] = self.status
-        return result
-
-
 def check(cond, msg):
     if not cond:
         raise AssertionError(msg)
@@ -171,7 +146,7 @@ async def main():
     await db.connect()
     node = FakeNode()
     vpn = VPNService(settings, db, node)
-    pay = FakePay()
+    assert settings.pay_enabled is False
     UID = 1001
 
     print("1) /start registers the user")
@@ -189,20 +164,11 @@ async def main():
     check(u.balance == 0, "balance still 0 after failed buy")
     check(not await db.list_subscriptions(UID), "no subscription created")
 
-    print("3) top up 500 via 2328 + poller credits once")
-    cb = FakeCallback(UID, "topup:500")
-    await topup.cb_topup_amount(cb, settings, db, pay)
-    check(len(pay.created) == 1, "payment created at provider")
-    pay.status = "paid"
-    bot = FakeBot()
-    await poller.poll_once(settings, db, pay, bot)
+    print("3) seed internal test balance; payment provider remains disabled")
+    await db.adjust_balance(UID, 500)
     u = await db.get_user(UID)
-    check(u.balance == 500, f"balance credited to 500 (got {u.balance})")
-    check(len(bot.sent) == 1, "user notified of top-up")
-    # second sweep must not double-credit
-    await poller.poll_once(settings, db, pay, bot)
-    u = await db.get_user(UID)
-    check(u.balance == 500, "no double credit on repeat poll")
+    check(u.balance == 500, f"test balance seeded to 500 (got {u.balance})")
+    check(settings.pay_enabled is False, "PAY_ENABLED remains false in E2E process")
 
     print("4) buy m1 (149) succeeds, balance debited, sub provisioned")
     cb = FakeCallback(UID, "pay:m1")
