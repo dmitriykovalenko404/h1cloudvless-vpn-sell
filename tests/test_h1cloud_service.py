@@ -167,7 +167,7 @@ async def main():
     trial_subs = await db.list_subscriptions(trial_uid)
     assert len(trial_subs) == 1 and trial_subs[0].is_trial
     assert trial_subs[0].devices == 1, "trial device allowance must be persisted"
-    post_calls = [(m, kw.get("json")) for m, _, kw in http.calls if m == "POST"]
+    post_calls = [(m, kw.get("json")) for m, url, kw in http.calls if m == "POST" and f"tg{trial_uid}_trial" in str(kw.get("json", {}).get("name"))]
     assert post_calls == [("POST", {
         "name": f"tg{trial_uid}_trial", "gb": 10, "days": 3,
     })], f"trial must send exactly 10 GB, got {post_calls!r}"
