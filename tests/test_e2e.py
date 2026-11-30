@@ -211,7 +211,7 @@ async def main():
     check(sub.expires_at >= old_expiry + 30 * 86400, "renewal does not discard paid remaining term")
     check(sub.client_email == "tg1001_m1", "renewal continues using stored API email")
 
-    print("11) concurrent double-buy can't overdraw (atomic debit)")
+    print("6) concurrent double-buy can't overdraw (atomic debit)")
     # Fund exactly one m1 (149). Two concurrent buys -> exactly one succeeds,
     # the other is refused; balance can't go negative.
     await db.adjust_balance(UID, -(u.balance))  # zero it out
@@ -230,7 +230,7 @@ async def main():
     # restore a working balance for later steps
     await db.adjust_balance(UID, 351)
 
-    print("6) node failure during buy refunds the user")
+    print("7) node failure during buy refunds the user")
     node.fail = True
     cb = FakeCallback(UID, "pay:m1")
     await handlers.cb_pay(cb, settings, db, vpn)
@@ -238,7 +238,7 @@ async def main():
     check(u.balance == 351, f"refunded after node failure (got {u.balance})")
     node.fail = False
 
-    print("7) trial: first claim wins, double-tap refused")
+    print("8) trial: first claim wins, double-tap refused")
     cb1 = FakeCallback(UID, "trial")
     cb2 = FakeCallback(UID, "trial")
     await asyncio.gather(
@@ -248,14 +248,14 @@ async def main():
     trial_subs = [s for s in await db.list_subscriptions(UID) if s.is_trial]
     check(len(trial_subs) == 1, f"exactly one trial created (got {len(trial_subs)})")
 
-    print("8) trial cannot be used a second time")
+    print("9) trial cannot be used a second time")
     cb = FakeCallback(UID, "trial")
     await handlers.cb_trial(cb, settings, db, vpn)
     trial_subs = [s for s in await db.list_subscriptions(UID) if s.is_trial]
     check(len(trial_subs) == 1, "still one trial after retry")
     check(any("использован" in a[0] for a in cb.answers), "user told trial already used")
 
-    print("9) trial rollback: node fails -> claim released, retry works")
+    print("10) trial rollback: node fails -> claim released, retry works")
     UID2 = 2002
     m2 = FakeMessage(); m2.from_user = FakeUser(UID2, "bob"); m2.text = "/start"
     await handlers.cmd_start(m2, settings, db)
@@ -270,12 +270,31 @@ async def main():
     check(len([s for s in await db.list_subscriptions(UID2) if s.is_trial]) == 1,
           "trial succeeds on retry after node recovers")
 
-    print("10) admin stats reflect activity")
+    print("11) admin stats reflect activity")
     s = await db.stats()
     check(s["users"] == 2, f"2 users (got {s['users']})")
     check(s["revenue"] == 298, f"revenue=298 from two m1 purchases (got {s['revenue']})")
 
     await db.close()
+
+    print("12) legacy SQLite schema migrates without losing subscription rows")
+    legacy_path = os.path.join(tempfile.mkdtemp(), "legacy.db")
+    legacy = sqlite3.connect(legacy_path)
+    legacy.execute("""CREATE TABLE subscriptions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, telegram_id INTEGER NOT NULL,
+        vpn_name TEXT NOT NULL UNIQUE, uuid TEXT, plan_id TEXT, expires_at INTEGER NOT NULL,
+        traffic_gb INTEGER NOT NULL DEFAULT 0, devices INTEGER NOT NULL DEFAULT 0,
+        is_trial INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)""")
+    legacy.execute("INSERT INTO subscriptions (telegram_id,vpn_name,expires_at,created_at) VALUES (7,'old-client',1234567890,1)")
+    legacy.commit()
+    legacy.close()
+    migrated = Database(legacy_path)
+    await migrated.connect()
+    old_sub = await migrated.get_subscription_by_name("old-client")
+    check(old_sub is not None and old_sub.client_email is None,
+          "legacy subscription row survives additive client_email migration")
+    await migrated.close()
+
     print("\nALL E2E CHECKS PASSED ✅")
 
 
