@@ -18,7 +18,9 @@ import time
 os.environ.update({
     "BOT_TOKEN": "test",
     "ADMIN_IDS": "999",
-    "PLANS": "m1:1 месяц:30:149:0:3;m3:3 месяца:90:399:0:3",
+    # This legacy happy-path E2E uses a valid quota; zero-quota rejection is
+    # exercised against the real H1CloudClient in test_h1cloud_service.py.
+    "PLANS": "m1:1 месяц:30:149:10:3;m3:3 месяца:90:399:10:3",
     "TRIAL_DAYS": "3",
     "TRIAL_TRAFFIC_GB": "10",
     "PAY_ENABLED": "true",
@@ -32,7 +34,7 @@ os.environ.update({
 # Import after env is set so load_settings() picks it up.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vpnsell.config import load_settings  # noqa: E402
+from vpnsell.config import Plan, load_settings  # noqa: E402
 from vpnsell.db import Database  # noqa: E402
 from vpnsell.vpn_service import VPNService  # noqa: E402
 from vpnsell.bot import handlers, topup, admin  # noqa: E402
@@ -97,9 +99,11 @@ class FakeNode:
     async def get_client(self, name):
         return self.clients.get(name)
 
-    async def create_client(self, email, days, *, traffic_limit_gb=0):
+    async def create_client(self, email, days, *, traffic_limit_gb=None):
         if self.fail:
             raise RuntimeError("node down")
+        if traffic_limit_gb is None or traffic_limit_gb <= 0:
+            raise ValueError("FakeNode refuses an unknown/non-positive traffic limit")
         self._uuid_seq += 1
         client = {
             "email": email,
@@ -217,7 +221,12 @@ async def main():
     sub.expires_at = int(time.time()) + 11 * 86400
     await db.update_subscription(sub.id, expires_at=sub.expires_at)
     old_expiry = sub.expires_at
-    await vpn.renew(sub, settings.plan_by_id("m1"))
+    # Exercise zero-quota renewal separately from the positive-quota purchase.
+    zero_quota_renewal = Plan(
+        id="zero-renewal", title="Zero quota renewal", days=30,
+        price=149, traffic_gb=0, devices=3,
+    )
+    await vpn.renew(sub, zero_quota_renewal)
     check(node.last_renew_days >= 41, f"renewal includes remaining days (got {node.last_renew_days})")
     check(node.last_renew_traffic_limit is None,
           "zero tariff limit is omitted from PATCH to preserve the existing provider limit")

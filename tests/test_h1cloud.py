@@ -78,7 +78,7 @@ async def main():
     assert session.calls[-1][2]["json"] == {"days": 30, "enable": True, "gb": 0}
 
     # Missing/zero limits are rejected locally: no POST and no guessed gb value.
-    for invalid_limit in (None, 0):
+    for invalid_limit in (None, 0, -1):
         calls_before = len(session.calls)
         try:
             await client.create_client("must-not-exist", 30, traffic_limit_gb=invalid_limit)
