@@ -116,6 +116,7 @@ class FakeNode:
             raise RuntimeError("node down")
         client = self.clients[email]
         self.last_renew_days = days
+        self.last_renew_traffic_limit = traffic_limit_gb
         client["expires_at"] = int(time.time()) + days * 86400
         return client
 
@@ -218,6 +219,8 @@ async def main():
     old_expiry = sub.expires_at
     await vpn.renew(sub, settings.plan_by_id("m1"))
     check(node.last_renew_days >= 41, f"renewal includes remaining days (got {node.last_renew_days})")
+    check(node.last_renew_traffic_limit is None,
+          "zero tariff limit is omitted from PATCH to preserve the existing provider limit")
     check(sub.expires_at >= old_expiry + 30 * 86400, "renewal does not discard paid remaining term")
     check(sub.client_email == "tg1001_m1", "renewal continues using stored API email")
 

@@ -60,8 +60,11 @@ class VPNService:
                 vpn_name, days, traffic_limit_gb=plan.traffic_gb
             )
         else:
+            # A zero tariff limit is unconfirmed by H1Cloud. Omit gb on
+            # updates so the provider preserves the existing client limit.
             node_client = await self.client.renew_client(
-                lookup_email, days, traffic_limit_gb=plan.traffic_gb
+                lookup_email, days,
+                traffic_limit_gb=plan.traffic_gb if plan.traffic_gb > 0 else None,
             )
 
         email = node_client.get("email") or (existing_node or {}).get("email")
@@ -102,8 +105,11 @@ class VPNService:
                 sub.vpn_name, days, traffic_limit_gb=plan.traffic_gb,
             )
         else:
+            # Do not send an undocumented gb=0; omission preserves the
+            # existing traffic limit during renewal.
             node_client = await self.client.renew_client(
-                email, days, traffic_limit_gb=plan.traffic_gb
+                email, days,
+                traffic_limit_gb=plan.traffic_gb if plan.traffic_gb > 0 else None,
             )
         returned_email = node_client.get("email") or (existing_node or {}).get("email")
         if not isinstance(returned_email, str) or not returned_email.strip():
