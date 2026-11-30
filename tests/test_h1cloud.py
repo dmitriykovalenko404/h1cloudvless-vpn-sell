@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 
 from vpnsell.h1cloud import H1CloudClient
 
@@ -24,6 +23,7 @@ class FakeResponse:
 
 class FakeSession:
     def __init__(self):
+        self.closed = False
         self.calls = []
         self.responses = []
 
