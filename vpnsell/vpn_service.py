@@ -54,14 +54,15 @@ class VPNService:
         now = int(time.time())
         existing_node = await self.client.get_client(lookup_email)
 
+        remaining = max((existing_sub.expires_at - now), 0) if existing_sub else 0
+        if existing_node is not None and not existing_sub:
+            remaining = max((_expiry_timestamp(existing_node.get("expires_at")) or now) - now, 0)
+        days = plan.days + math.ceil(remaining / DAY)
         if existing_node is None:
             node_client = await self.client.create_client(
-                vpn_name, plan.days, traffic_limit_gb=plan.traffic_gb
+                vpn_name, days, traffic_limit_gb=plan.traffic_gb
             )
         else:
-            remaining = max((existing_sub.expires_at if existing_sub else
-                             (_expiry_timestamp(existing_node.get("expires_at")) or now)) - now, 0)
-            days = plan.days + math.ceil(remaining / DAY)
             node_client = await self.client.renew_client(
                 lookup_email, days, traffic_limit_gb=plan.traffic_gb
             )
@@ -73,7 +74,7 @@ class VPNService:
         node_uuid = node_client.get("uuid") or (existing_node or {}).get("uuid")
         expiry = _expiry_timestamp(node_client.get("expires_at") or node_client.get("expire_at"))
         if expiry is None:
-            expiry = now + (plan.days if existing_node is None else days) * DAY
+            expiry = now + days * DAY
 
         if existing_sub is not None:
             await self.db.update_subscription(existing_sub.id, expires_at=expiry,
