@@ -77,7 +77,6 @@ class Subscription:
     id: int
     telegram_id: int
     vpn_name: str
-    client_email: str | None = None
     uuid: str | None
     plan_id: str | None
     expires_at: int
@@ -85,6 +84,7 @@ class Subscription:
     devices: int
     is_trial: bool
     created_at: int
+    client_email: str | None = None
 
 
 class Database:
