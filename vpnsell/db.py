@@ -290,7 +290,7 @@ class Database:
 
     async def update_subscription(
         self, sub_id: int, *, expires_at: int, uuid: str | None = None,
-        client_email: str | None = None
+        client_email: str | None = None, devices: int | None = None
     ) -> None:
         def _op():
             fields = ["expires_at = ?"]
@@ -301,6 +301,9 @@ class Database:
             if client_email is not None:
                 fields.append("client_email = ?")
                 values.append(client_email)
+            if devices is not None:
+                fields.append("devices = ?")
+                values.append(max(0, int(devices)))
             values.append(sub_id)
             self._conn.execute(
                 "UPDATE subscriptions SET " + ", ".join(fields) + " WHERE id = ?", values
