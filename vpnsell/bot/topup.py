@@ -108,11 +108,15 @@ async def cb_checkpay(
 
     status = str(info.get("payment_status") or "")
     if status in {"paid", "overpaid"}:
-        credited = await db.credit_payment_if_new(pay_uuid, status)
+        credited = await db.credit_payment_if_new(pay_uuid, status, provider_info=info)
         if credited:
             await cb.answer("Оплата получена! Баланс пополнен ✅", show_alert=True)
         else:
-            await cb.answer("Оплата уже зачислена ✅", show_alert=True)
+            await cb.answer(
+                "Не удалось подтвердить реквизиты платежа. Зачисление не выполнено.",
+                show_alert=True,
+            )
+            return
         await _show_balance(cb, settings, db)
     else:
         await db.set_payment_status(pay_uuid, status)

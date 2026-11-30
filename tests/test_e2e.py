@@ -133,14 +133,24 @@ class FakePay:
     def __init__(self):
         self.status = "check"
         self.created = []
+        self.payments = {}
 
     async def create_payment(self, *, amount, currency, order_id, description="", ttl_seconds=3600):
         uuid = f"pay-{len(self.created)+1}"
         self.created.append(order_id)
+        self.payments[uuid] = {
+            "uuid": uuid,
+            "order_id": order_id,
+            "amount": f"{amount}.00",
+            "currency": currency,
+            "payment_status": self.status,
+        }
         return {"uuid": uuid, "url": f"https://go.2328.io/{uuid}"}
 
     async def payment_info(self, *, uuid="", order_id=""):
-        return {"payment_status": self.status, "uuid": uuid}
+        result = dict(self.payments[uuid])
+        result["payment_status"] = self.status
+        return result
 
 
 def check(cond, msg):

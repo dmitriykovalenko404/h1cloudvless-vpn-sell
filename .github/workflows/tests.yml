@@ -22,5 +22,7 @@ jobs:
         run: python tests/test_e2e.py
       - name: Run H1Cloud API contract tests
         run: python tests/test_h1cloud.py
+      - name: Run payment verification security tests
+        run: python tests/test_payment_security.py
       - name: Compile Python sources
         run: python -m compileall -q bot.py vpnsell tests

@@ -24,8 +24,11 @@ _PAID_STATUSES = {"paid", "overpaid"}
 _EXPIRY_GRACE = 600
 
 
-async def _credit_and_notify(settings: Settings, db: Database, bot, uuid: str, status: str) -> None:
-    credited = await db.credit_payment_if_new(uuid, status)
+async def _credit_and_notify(
+    settings: Settings, db: Database, bot, uuid: str, status: str,
+    provider_info: dict,
+) -> None:
+    credited = await db.credit_payment_if_new(uuid, status, provider_info=provider_info)
     if not credited:
         return
     log.info(
@@ -59,7 +62,7 @@ async def poll_once(settings: Settings, db: Database, pay: PaymentClient, bot) -
             continue
         status = str(info.get("payment_status") or "")
         if status in _PAID_STATUSES:
-            await _credit_and_notify(settings, db, bot, uuid, status)
+            await _credit_and_notify(settings, db, bot, uuid, status, info)
         elif status and status != record["status"]:
             await db.set_payment_status(uuid, status)
 

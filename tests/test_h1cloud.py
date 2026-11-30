@@ -54,6 +54,16 @@ async def main():
     assert kwargs["timeout"].total >= 30
     assert client._timeout >= 30
 
+    # No supplied limit must omit gb rather than silently sending zero.
+    session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
+    await client.renew_client("returned@example.test", 30)
+    assert session.calls[-1][2]["json"] == {"days": 30, "enable": True}
+
+    # An explicit zero remains explicit; no unlimited semantics are inferred.
+    session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
+    await client.renew_client("returned@example.test", 30, traffic_limit_gb=0)
+    assert session.calls[-1][2]["json"] == {"days": 30, "enable": True, "gb": 0}
+
     session.responses.append(({"client": {
         "email": "returned@example.test",
         "link": "vless://from-api",

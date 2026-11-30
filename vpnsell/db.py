@@ -370,36 +370,69 @@ class Database:
         row = await self._run(_op)
         return dict(row) if row else None
 
-    async def credit_payment_if_new(self, uuid: str, status: str) -> dict | None:
-        """Mark a payment paid and credit the user's balance exactly once.
+    async def credit_payment_if_new(
+        self, uuid: str, status: str, *, provider_info: dict | None = None
+    ) -> dict | None:
+        """Credit only a fully verified provider payment, exactly once.
 
-        Returns {telegram_id, amount, currency} if this call performed the
-        credit, or None if the payment was already credited / not found.
-        The whole check-and-credit runs in one transaction under the DB lock,
-        so duplicate checks (poller + manual button) can't double-credit.
+        Provider metadata is checked against the immutable local invoice and
+        its user-bound order ID inside the same transaction as the credit.
+        Missing/deleted users and any mismatch leave the invoice uncredited.
         """
+        from decimal import Decimal, InvalidOperation
 
         def _op() -> dict | None:
             conn = self._conn
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM payments WHERE uuid = ?", (uuid,)).fetchone()
-            now = int(time.time())
+            row = conn.execute(
+                "SELECT * FROM payments WHERE uuid = ?", (uuid,)
+            ).fetchone()
             if row is None or row["credited"]:
-                if row is not None:
-                    conn.execute("UPDATE payments SET status = ?, updated_at = ? WHERE uuid = ?", (status, now, uuid))
                 conn.commit()
                 return None
-            claimed = conn.execute(
-                "UPDATE payments SET status = ?, credited = 1, updated_at = ? WHERE uuid = ? AND credited = 0",
-                (status, now, uuid),
+
+            info = provider_info if isinstance(provider_info, dict) else {}
+            try:
+                provider_amount = Decimal(str(info.get("amount")))
+                expected_amount = Decimal(int(row["amount"]))
+            except (InvalidOperation, TypeError, ValueError):
+                conn.rollback()
+                return None
+
+            expected_user_prefix = f"tg{int(row['telegram_id'])}-"
+            valid = (
+                status in {"paid", "overpaid"}
+                and info.get("payment_status") == status
+                and str(info.get("uuid") or "") == uuid
+                and str(info.get("order_id") or "") == row["order_id"]
+                and row["order_id"].startswith(expected_user_prefix)
+                and provider_amount == expected_amount
+                and str(info.get("currency") or "").upper()
+                    == str(row["currency"]).upper()
             )
-            if claimed.rowcount != 1:
-                conn.commit()
+            if not valid:
+                conn.rollback()
                 return None
-            conn.execute(
+
+            now = int(time.time())
+            # Update first so a missing user cannot cause a successful credit.
+            user_update = conn.execute(
                 "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
                 (row["amount"], row["telegram_id"]),
             )
+            if user_update.rowcount != 1:
+                conn.rollback()
+                return None
+
+            claimed = conn.execute(
+                "UPDATE payments SET status = ?, credited = 1, updated_at = ? "
+                "WHERE uuid = ? AND credited = 0",
+                (status, now, uuid),
+            )
+            if claimed.rowcount != 1:
+                conn.rollback()
+                return None
+
             conn.execute(
                 "INSERT INTO orders (telegram_id, plan_id, amount, kind, created_at) "
                 "VALUES (?, NULL, ?, 'topup', ?)",

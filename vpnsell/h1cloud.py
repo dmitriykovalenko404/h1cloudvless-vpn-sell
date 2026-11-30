@@ -117,11 +117,15 @@ class H1CloudClient:
     async def renew_client(
         self, email: str, days: int, *, traffic_limit_gb: int | None = None,
     ) -> dict:
+        # Omitted limit means preserve the current H1Cloud traffic limit.
+        # An explicitly supplied zero is passed through unchanged: its meaning
+        # is not documented here, so tariff semantics must not be inferred.
         payload = {
-            "gb": max(0, int(traffic_limit_gb or 0)),
             "days": max(1, int(days)),
             "enable": True,
         }
+        if traffic_limit_gb is not None:
+            payload["gb"] = max(0, int(traffic_limit_gb))
         return self._client(await self._request(
             "PATCH",
             f"{self._clients_path()}/{quote(email, safe='')}",
