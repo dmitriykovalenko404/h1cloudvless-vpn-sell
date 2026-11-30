@@ -68,13 +68,9 @@ def subscription_card(sub: Subscription, links: list[str], sub_url: str) -> str:
         f"Статус: {fmt_expiry(sub.expires_at)}",
         f"Лимиты: {fmt_quota(sub.traffic_gb, sub.devices)}",
     ]
-    if sub_url:
-        lines.append("")
-        lines.append("Ссылка-подписка (добавь в приложение):")
-        lines.append(f"<code>{sub_url}</code>")
     if links:
         lines.append("")
-        lines.append("Прямые VLESS-ключи:")
+        lines.append("Ссылки, предоставленные H1Cloud:")
         for link in links[:6]:
             lines.append(f"<code>{link}</code>")
     return "\n".join(lines)
