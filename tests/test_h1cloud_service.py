@@ -15,7 +15,7 @@ from urllib.parse import unquote
 os.environ.update({
     "BOT_TOKEN": "unit-test-token",
     "ADMIN_IDS": "",
-    "PLANS": "m1:1 месяц:30:149:0:3",
+    "PLANS": "m1:1 месяц:30:149:0:1",
     "TRIAL_DAYS": "3",
     "TRIAL_TRAFFIC_GB": "10",
     "PAY_ENABLED": "false",
@@ -153,6 +153,7 @@ async def main():
     assert paid_user.balance == 0, "149-unit purchase must be charged exactly once"
     paid_subs = await db.list_subscriptions(paid_uid)
     assert len(paid_subs) == 1, "unlimited subscription must be stored"
+    assert paid_subs[0].devices == 1, "tariff device allowance must be persisted"
     assert "Подписка активирована" in paid_cb.message.text
     paid_posts = [kw["json"] for method, _, kw in http.calls if method == "POST"]
     assert {"name": f"tg{paid_uid}_m1", "days": 30} in paid_posts
@@ -165,6 +166,7 @@ async def main():
     await handlers.cb_trial(trial_cb, settings, db, vpn)
     trial_subs = await db.list_subscriptions(trial_uid)
     assert len(trial_subs) == 1 and trial_subs[0].is_trial
+    assert trial_subs[0].devices == 1, "trial device allowance must be persisted"
     post_calls = [(m, kw.get("json")) for m, _, kw in http.calls if m == "POST"]
     assert post_calls == [("POST", {
         "name": f"tg{trial_uid}_trial", "gb": 10, "days": 3,
@@ -183,6 +185,7 @@ async def main():
     assert patch_calls[0][1]["days"] >= 30, patch_calls[0][1]
     assert patch_calls[0][1]["enable"] is True
     assert "gb" not in patch_calls[0][1]
+    assert trial_subs[0].devices == 3, "renewal must update the local device allowance"
 
     await client.close()
     await db.close()
