@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     telegram_id INTEGER NOT NULL,
     vpn_name    TEXT NOT NULL UNIQUE,
+    client_email TEXT,
     uuid        TEXT,
     plan_id     TEXT,
     expires_at  INTEGER NOT NULL,
@@ -76,6 +77,7 @@ class Subscription:
     id: int
     telegram_id: int
     vpn_name: str
+    client_email: str | None = None
     uuid: str | None
     plan_id: str | None
     expires_at: int
@@ -97,7 +99,20 @@ class Database:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
-            conn.commit()
+            # Additive, transactional migration preserves all existing rows.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(subscriptions)")}
+            if "client_email" not in columns:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    conn.execute("ALTER TABLE subscriptions ADD COLUMN client_email TEXT")
+                    conn.execute("CREATE INDEX IF NOT EXISTS idx_subs_client_email ON subscriptions(client_email)")
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+            else:
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_subs_client_email ON subscriptions(client_email)")
+                conn.commit()
             return conn
 
         self._conn = await asyncio.to_thread(_open)
@@ -241,11 +256,12 @@ class Database:
         def _op() -> int:
             cur = self._conn.execute(
                 "INSERT INTO subscriptions "
-                "(telegram_id, vpn_name, uuid, plan_id, expires_at, traffic_gb, devices, is_trial, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "(telegram_id, vpn_name, client_email, uuid, plan_id, expires_at, traffic_gb, devices, is_trial, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     sub.telegram_id,
                     sub.vpn_name,
+                    sub.client_email,
                     sub.uuid,
                     sub.plan_id,
                     sub.expires_at,
@@ -261,19 +277,22 @@ class Database:
         return await self._run(_op)
 
     async def update_subscription(
-        self, sub_id: int, *, expires_at: int, uuid: str | None = None
+        self, sub_id: int, *, expires_at: int, uuid: str | None = None,
+        client_email: str | None = None
     ) -> None:
         def _op():
+            fields = ["expires_at = ?"]
+            values: list[object] = [expires_at]
             if uuid is not None:
-                self._conn.execute(
-                    "UPDATE subscriptions SET expires_at = ?, uuid = ? WHERE id = ?",
-                    (expires_at, uuid, sub_id),
-                )
-            else:
-                self._conn.execute(
-                    "UPDATE subscriptions SET expires_at = ? WHERE id = ?",
-                    (expires_at, sub_id),
-                )
+                fields.append("uuid = ?")
+                values.append(uuid)
+            if client_email is not None:
+                fields.append("client_email = ?")
+                values.append(client_email)
+            values.append(sub_id)
+            self._conn.execute(
+                "UPDATE subscriptions SET " + ", ".join(fields) + " WHERE id = ?", values
+            )
             self._conn.commit()
 
         await self._run(_op)
@@ -362,23 +381,21 @@ class Database:
 
         def _op() -> dict | None:
             conn = self._conn
-            row = conn.execute(
-                "SELECT * FROM payments WHERE uuid = ?", (uuid,)
-            ).fetchone()
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM payments WHERE uuid = ?", (uuid,)).fetchone()
             now = int(time.time())
-            if row is None:
-                return None
-            if row["credited"]:
-                conn.execute(
-                    "UPDATE payments SET status = ?, updated_at = ? WHERE uuid = ?",
-                    (status, now, uuid),
-                )
+            if row is None or row["credited"]:
+                if row is not None:
+                    conn.execute("UPDATE payments SET status = ?, updated_at = ? WHERE uuid = ?", (status, now, uuid))
                 conn.commit()
                 return None
-            conn.execute(
-                "UPDATE payments SET status = ?, credited = 1, updated_at = ? WHERE uuid = ?",
+            claimed = conn.execute(
+                "UPDATE payments SET status = ?, credited = 1, updated_at = ? WHERE uuid = ? AND credited = 0",
                 (status, now, uuid),
             )
+            if claimed.rowcount != 1:
+                conn.commit()
+                return None
             conn.execute(
                 "UPDATE users SET balance = balance + ? WHERE telegram_id = ?",
                 (row["amount"], row["telegram_id"]),
@@ -479,6 +496,7 @@ def _row_to_sub(row: sqlite3.Row) -> Subscription:
         id=row["id"],
         telegram_id=row["telegram_id"],
         vpn_name=row["vpn_name"],
+        client_email=row["client_email"] if "client_email" in row.keys() else None,
         uuid=row["uuid"],
         plan_id=row["plan_id"],
         expires_at=row["expires_at"],
