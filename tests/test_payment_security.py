@@ -52,14 +52,14 @@ async def main():
 
     # Each altered provider field must fail closed without changing balance
     # or marking the invoice credited.
-    for field, value in (
+    for index, (field, value) in enumerate((
         ("amount", "499.00"),
         ("currency", "USD"),
         ("order_id", "tg999-forged-order"),
         ("uuid", "another-provider-uuid"),
         ("payment_status", "check"),
-    ):
-        uid = 800 + len(field)
+    )):
+        uid = 800 + index
         uuid, info = await make_payment(db, user_id=uid)
         bad = dict(info)
         bad[field] = value
