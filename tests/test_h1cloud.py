@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vpnsell.h1cloud import H1CloudClient
+from vpnsell.h1cloud import H1CloudClient, H1CloudError
 
 
 class FakeResponse:
@@ -57,6 +57,19 @@ async def main():
     # No supplied limit must omit gb rather than silently sending zero.
     session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
     await client.renew_client("returned@example.test", 30)
+    assert session.calls[-1][2]["json"] == {"days": 30, "enable": True}
+
+    # If the provider requires gb, surface its validation error and do not
+    # retry with an invented value.
+    calls_before = len(session.calls)
+    session.responses.append(({"message": "gb is required"}, 422))
+    try:
+        await client.renew_client("returned@example.test", 30)
+    except H1CloudError as exc:
+        assert exc.code == "422"
+    else:
+        raise AssertionError("provider validation error must be propagated")
+    assert len(session.calls) == calls_before + 1
     assert session.calls[-1][2]["json"] == {"days": 30, "enable": True}
 
     # An explicit zero remains explicit; no unlimited semantics are inferred.
