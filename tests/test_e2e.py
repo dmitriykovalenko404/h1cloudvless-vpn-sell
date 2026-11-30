@@ -12,6 +12,8 @@ import asyncio
 import os
 import sys
 import tempfile
+import sqlite3
+import time
 
 os.environ.update({
     "BOT_TOKEN": "test",
@@ -95,29 +97,36 @@ class FakeNode:
     async def get_client(self, name):
         return self.clients.get(name)
 
-    async def create_client(self, name, days, *, traffic_limit_gb=0, device_limit=0):
+    async def create_client(self, email, days, *, traffic_limit_gb=0):
         if self.fail:
             raise RuntimeError("node down")
         self._uuid_seq += 1
-        self.clients[name] = {
-            "name": name,
+        client = {
+            "email": email,
             "uuid": f"uuid-{self._uuid_seq}",
-            "expires_at": 0,
-            "links": {"ws": f"vless://{name}@node?type=ws#H1 WS"},
+            "expires_at": int(time.time()) + days * 86400,
+            "link": f"vless://{email}@node?type=ws#H1",
+            "sub_links": [f"https://sub.example/{email}"],
         }
-        return {"ok": True}
+        self.clients[email] = client
+        return client
 
-    async def renew_client(self, name, add_days):
+    async def renew_client(self, email, days, *, traffic_limit_gb=None):
         if self.fail:
             raise RuntimeError("node down")
-        return {"ok": True}
+        client = self.clients[email]
+        self.last_renew_days = days
+        client["expires_at"] = int(time.time()) + days * 86400
+        return client
 
-    async def set_limits(self, name, **kw):
-        return {"ok": True}
+    async def set_limits(self, email, **kw):
+        return self.clients[email]
 
-    async def get_links(self, name):
-        c = self.clients.get(name)
-        return list(c["links"].values()) if c else []
+    async def get_links(self, email):
+        client = self.clients.get(email)
+        if not client:
+            return []
+        return [client["link"], *client["sub_links"]]
 
 
 class FakePay:
@@ -188,7 +197,9 @@ async def main():
     subs = await db.list_subscriptions(UID)
     check(len(subs) == 1, "one subscription exists")
     check(subs[0].uuid is not None, "subscription has node uuid")
-    check("vless://" in cb.message.text, "links shown to user")
+    check(subs[0].client_email == "tg1001_m1", "API-returned client.email persisted")
+    check("vless://" in cb.message.text and "sub.example" in cb.message.text,
+          "only H1Cloud-provided links shown to user")
 
     print("5) concurrent double-buy can't overdraw (atomic debit)")
     # Fund exactly one m1 (149). Two concurrent buys -> exactly one succeeds,
