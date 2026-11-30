@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - main
+      - fix/h1cloud-client-api
 
 jobs:
   test:
@@ -26,5 +27,7 @@ jobs:
         run: python tests/test_h1cloud_service.py
       - name: Run payment verification security tests
         run: python tests/test_payment_security.py
+      - name: Run Telegram Stars safety tests
+        run: python tests/test_stars.py
       - name: Compile Python sources
         run: python -m compileall -q bot.py vpnsell tests
