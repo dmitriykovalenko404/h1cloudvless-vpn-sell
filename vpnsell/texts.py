@@ -27,7 +27,21 @@ def fmt_expiry(expires_at: int) -> str:
 
 def fmt_quota(traffic_gb: int, devices: int) -> str:
     traffic = "лимит трафика не указан" if traffic_gb <= 0 else f"{traffic_gb} ГБ"
-    return traffic
+    if devices <= 0:
+        device_limit = "без ограничения устройств"
+    else:
+        last_two = devices % 100
+        last = devices % 10
+        if 11 <= last_two <= 14:
+            noun = "устройств"
+        elif last == 1:
+            noun = "устройство"
+        elif 2 <= last <= 4:
+            noun = "устройства"
+        else:
+            noun = "устройств"
+        device_limit = f"{devices} {noun}"
+    return f"{traffic} · {device_limit}"
 
 
 def plan_line(plan: Plan, currency: str) -> str:
@@ -84,7 +98,8 @@ HELP_TEXT = (
     "   • Android — <b>v2RayTun</b> или <b>Hiddify</b>\n"
     "   • Windows — <b>Hiddify</b> или <b>v2RayN</b>\n"
     "4. Вставь ссылку-подписку в приложение и подключись.\n\n"
-    "Если что-то не работает — напиши администратору."
+    "Если что-то не работает — напиши администратору.\n"
+    "По вопросам оплаты отправь команду /paysupport."
 )
 
 
