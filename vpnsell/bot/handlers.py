@@ -237,15 +237,15 @@ async def cb_qr(cb: CallbackQuery, db: Database, vpn: VPNService) -> None:
     if not sub or sub.telegram_id != cb.from_user.id:
         await cb.answer("Подписка не найдена", show_alert=True)
         return
-    sub_url = vpn.subscription_url(sub.uuid, sub.vpn_name)
-    if not sub_url:
-        await cb.answer("Ссылка-подписка недоступна", show_alert=True)
+    links = await vpn.links_for(sub)
+    if not links:
+        await cb.answer("Ссылка от H1Cloud недоступна", show_alert=True)
         return
     await cb.answer()
-    png = make_qr(sub_url)
+    png = make_qr(links[0])
     await cb.message.answer_photo(
         BufferedInputFile(png, filename="subscription.png"),
-        caption="Отсканируй QR в приложении или используй ссылку-подписку.",
+        caption="QR-код ссылки, предоставленной H1Cloud.",
     )
 
 
