@@ -29,5 +29,7 @@ jobs:
         run: python tests/test_payment_security.py
       - name: Run Telegram Stars safety tests
         run: python tests/test_stars.py
+      - name: Run user interface regression tests
+        run: python tests/test_ui.py
       - name: Compile Python sources
         run: python -m compileall -q bot.py vpnsell tests
