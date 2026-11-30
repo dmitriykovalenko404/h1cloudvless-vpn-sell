@@ -125,28 +125,37 @@ async def main():
     client._session = http
     vpn = VPNService(settings, db, client)
 
-    print("1) real H1CloudClient rejects None, zero and negative create limits before HTTP")
+    print("1) H1Cloud unlimited create omits gb; negative limits are rejected")
     calls_before = len(http.calls)
-    for invalid_limit in (None, 0, -1):
-        try:
-            await client.create_client("invalid-client", 30, traffic_limit_gb=invalid_limit)
-        except H1CloudError as exc:
-            assert exc.code == "traffic_limit_unconfirmed"
-        else:
-            raise AssertionError(f"Expected refusal for traffic_limit_gb={invalid_limit!r}")
-    assert len(http.calls) == calls_before, "invalid create requests must not touch HTTP"
+    for unlimited_limit in (None, 0):
+        created_unlimited = await client.create_client(
+            f"unlimited-{unlimited_limit}", 30, traffic_limit_gb=unlimited_limit
+        )
+        assert created_unlimited["email"] == f"unlimited-{unlimited_limit}"
+        assert http.calls[-1][2]["json"] == {
+            "name": f"unlimited-{unlimited_limit}", "days": 30,
+        }
+    try:
+        await client.create_client("invalid-client", 30, traffic_limit_gb=-1)
+    except H1CloudError as exc:
+        assert exc.code == "invalid_traffic_limit"
+    else:
+        raise AssertionError("negative quota must be rejected")
+    assert len(http.calls) == calls_before + 2
 
-    print("2) paid zero-quota purchase is rejected and the full debit is refunded")
+    print("2) paid unlimited purchase succeeds without a gb field")
     paid_uid = 41001
     await db.get_or_create_user(paid_uid, "paid-test")
     await db.adjust_balance(paid_uid, 149)
     paid_cb = FakeCallback(paid_uid, "pay:m1")
     await handlers.cb_pay(paid_cb, settings, db, vpn)
     paid_user = await db.get_user(paid_uid)
-    assert paid_user.balance == 149, "entire 149-unit debit must be refunded"
-    assert await db.list_subscriptions(paid_uid) == [], "no paid subscription may be stored"
-    assert "возвращены на баланс" in paid_cb.message.text
-    assert not any(method == "POST" for method, _, _ in http.calls)
+    assert paid_user.balance == 0, "149-unit purchase must be charged exactly once"
+    paid_subs = await db.list_subscriptions(paid_uid)
+    assert len(paid_subs) == 1, "unlimited subscription must be stored"
+    assert "Подписка активирована" in paid_cb.message.text
+    paid_posts = [kw["json"] for method, _, kw in http.calls if method == "POST"]
+    assert {"name": f"tg{paid_uid}_m1", "days": 30} in paid_posts
     assert not settings.pay_enabled, "no payment provider path is enabled or called"
 
     print("3) trial with positive 10 GB quota creates through real H1CloudClient")
