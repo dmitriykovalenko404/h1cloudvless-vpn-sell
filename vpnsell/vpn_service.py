@@ -108,8 +108,7 @@ class VPNService:
                 sub.vpn_name, days, traffic_limit_gb=plan.traffic_gb,
             )
         else:
-            # Do not send an undocumented gb=0; omission preserves the
-            # existing traffic limit during renewal.
+            # H1Cloud confirms that omitting gb preserves the existing traffic limit.
             node_client = await self.client.renew_client(
                 email, days,
                 traffic_limit_gb=plan.traffic_gb if plan.traffic_gb > 0 else None,
