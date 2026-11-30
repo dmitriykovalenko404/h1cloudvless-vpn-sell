@@ -56,8 +56,9 @@ async def cb_admin_health(cb: CallbackQuery, settings: Settings, h1: H1CloudClie
         return
     await cb.answer("Проверяю…")
     try:
-        await h1.health()
-        text = "🩺 Узел отвечает ✅"
+        status = await h1.health()
+        text = ("🩺 H1Cloud API настроен ✅" if status.get("configured")
+                else "🩺 H1Cloud API не настроен ❌")
     except H1CloudError as exc:
         text = f"🩺 Узел недоступен ❌\n\n{exc}"
     await cb.message.edit_text(text, reply_markup=kb.admin_menu())
