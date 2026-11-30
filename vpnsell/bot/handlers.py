@@ -96,19 +96,25 @@ async def cb_plan(cb: CallbackQuery, settings: Settings) -> None:
     if not plan:
         await cb.answer("Тариф не найден", show_alert=True)
         return
+    has_stars = settings.stars_enabled and bool(plan.stars_price)
+    payment_hint = (
+        "Оплатить можно с внутреннего баланса или Telegram Stars."
+        if has_stars else
+        "Оплата происходит с внутреннего баланса."
+    )
     text = (
         f"<b>{plan.title}</b>\n\n"
         f"Срок: {plan.days} дн.\n"
         f"Лимиты: {texts.fmt_quota(plan.traffic_gb, plan.devices)}\n"
         f"Цена: <b>{texts.fmt_money(plan.price, settings.currency)}</b>\n\n"
-        "Оплата происходит с внутреннего баланса."
+        f"{payment_hint}"
     )
-    if settings.stars_enabled and plan.stars_price:
-        text += f"\nОплата Telegram Stars: <b>{plan.stars_price} ⭐</b>"
+    if has_stars:
+        text += f"\nЦена в Telegram Stars: <b>{plan.stars_price} ⭐</b>"
     await cb.message.edit_text(
         text,
         reply_markup=kb.confirm_buy(
-            plan.id, plan.stars_price if settings.stars_enabled else None
+            plan.id, plan.stars_price if has_stars else None
         ),
     )
     await cb.answer()
@@ -195,13 +201,10 @@ async def cb_trial(cb: CallbackQuery, settings: Settings, db: Database, vpn: VPN
     except Exception as exc:  # noqa: BLE001 - release the claim on failure
         await db.reset_trial(cb.from_user.id)
         log.warning("trial provision failed, released claim: %s", exc)
-        message = (
-            "Пробный период не активирован: H1Cloud не подтвердил значение gb=0, "
-            "а проверенный лимит трафика не задан. Обратись к администратору."
-            if _unknown_traffic_limit(exc) else
-            "Не удалось активировать пробный период. Попробуй позже."
+        await cb.message.edit_text(
+            "Не удалось активировать пробный период. Попробуй позже или обратись к администратору.",
+            reply_markup=kb.back_home(),
         )
-        await cb.message.edit_text(message, reply_markup=kb.back_home())
         return
 
     sub_url = vpn.subscription_url(sub.uuid, sub.vpn_name)
