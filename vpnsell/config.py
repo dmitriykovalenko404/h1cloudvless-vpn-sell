@@ -86,6 +86,7 @@ class Settings:
 
     h1_api_url: str
     h1_api_token: str
+    h1_server_id: int
     h1_verify_ssl: bool
     h1_request_timeout: int
     h1_node_name: str
@@ -142,10 +143,11 @@ def load_settings() -> Settings:
         drop_pending_updates=_get_bool("DROP_PENDING_UPDATES", True),
         db_path=_get("DB_PATH") or "./vpnsell.db",
         log_level=_get("LOG_LEVEL") or "INFO",
-        h1_api_url=_get("H1_API_URL"),
+        h1_api_url=_get("H1_API_URL") or "https://my.h1cloud.cc/api/v1",
         h1_api_token=_get("H1_API_TOKEN"),
-        h1_verify_ssl=_get_bool("H1_VERIFY_SSL", False),
-        h1_request_timeout=_get_int("H1_REQUEST_TIMEOUT", 20),
+        h1_server_id=_get_int("H1_SERVER_ID", 178865),
+        h1_verify_ssl=True,
+        h1_request_timeout=max(30, _get_int("H1_REQUEST_TIMEOUT", 30)),
         h1_node_name=_get("H1_NODE_NAME") or "VPN",
         sub_public_url=_get("SUB_PUBLIC_URL"),
         currency=_get("CURRENCY") or "RUB",
