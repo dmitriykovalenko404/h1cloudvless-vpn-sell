@@ -38,6 +38,7 @@ class Plan:
     price: int
     traffic_gb: int = 0
     devices: int = 0
+    stars_price: int | None = None
 
 
 def _parse_plans(raw: str) -> list[Plan]:
@@ -61,6 +62,9 @@ def _parse_plans(raw: str) -> list[Plan]:
                     price=int(price),
                     traffic_gb=int(traffic),
                     devices=int(devices),
+                    stars_price=(lambda value: value if value > 0 else None)(
+                        _get_int(f"STARS_PRICE_{pid.strip().upper()}", 0)
+                    ),
                 )
             )
         except ValueError:
@@ -107,6 +111,7 @@ class Settings:
     pay_currency: str
     pay_ttl_seconds: int
     pay_poll_interval: int
+    stars_enabled: bool
     topup_amounts: tuple[int, ...] = field(default_factory=tuple)
     plans: tuple[Plan, ...] = field(default_factory=tuple)
 
@@ -162,6 +167,7 @@ def load_settings() -> Settings:
         pay_currency=_get("PAY_CURRENCY") or (_get("CURRENCY") or "RUB"),
         pay_ttl_seconds=_get_int("PAY_TTL_SECONDS", 3600),
         pay_poll_interval=max(10, _get_int("PAY_POLL_INTERVAL", 30)),
+        stars_enabled=_get_bool("STARS_ENABLED", False),
         topup_amounts=topup_amounts,
         plans=plans,
     )
