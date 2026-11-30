@@ -27,8 +27,7 @@ def fmt_expiry(expires_at: int) -> str:
 
 def fmt_quota(traffic_gb: int, devices: int) -> str:
     traffic = "безлимит" if traffic_gb <= 0 else f"{traffic_gb} ГБ"
-    dev = "без лимита" if devices <= 0 else f"{devices} устр."
-    return f"{traffic}, {dev}"
+    return traffic
 
 
 def plan_line(plan: Plan, currency: str) -> str:
@@ -79,7 +78,7 @@ def subscription_card(sub: Subscription, links: list[str], sub_url: str) -> str:
 HELP_TEXT = (
     "❓ <b>Как подключиться</b>\n\n"
     "1. Купи подписку или активируй пробный период.\n"
-    "2. Открой раздел «Мои подписки» и скопируй ссылку-подписку.\n"
+    "2. Открой раздел «Мои подписки» и скопируй ссылку, предоставленную H1Cloud.\n"
     "3. Установи приложение:\n"
     "   • iOS / macOS — <b>Streisand</b> или <b>v2RayTun</b>\n"
     "   • Android — <b>v2RayTun</b> или <b>Hiddify</b>\n"
