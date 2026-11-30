@@ -59,6 +59,18 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(telegram_id);
+
+CREATE TABLE IF NOT EXISTS stars_payments (
+    charge_id   TEXT PRIMARY KEY,
+    telegram_id INTEGER NOT NULL,
+    plan_id     TEXT NOT NULL,
+    amount      INTEGER NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'processing',
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_stars_payments_user ON stars_payments(telegram_id);
 """
 
 
@@ -494,6 +506,33 @@ class Database:
             return cur.rowcount
 
         return await self._run(_op)
+
+    # --- Telegram Stars payments ---
+
+    async def claim_stars_payment(
+        self, charge_id: str, telegram_id: int, plan_id: str, amount: int
+    ) -> bool:
+        """Claim a Telegram charge exactly once before provisioning."""
+        def _op() -> bool:
+            now = int(time.time())
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO stars_payments "
+                "(charge_id, telegram_id, plan_id, amount, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, 'processing', ?, ?)",
+                (charge_id, telegram_id, plan_id, amount, now, now),
+            )
+            self._conn.commit()
+            return cur.rowcount == 1
+        return await self._run(_op)
+
+    async def set_stars_payment_status(self, charge_id: str, status: str) -> None:
+        def _op():
+            self._conn.execute(
+                "UPDATE stars_payments SET status = ?, updated_at = ? WHERE charge_id = ?",
+                (status, int(time.time()), charge_id),
+            )
+            self._conn.commit()
+        await self._run(_op)
 
     # --- admin stats ---
 
