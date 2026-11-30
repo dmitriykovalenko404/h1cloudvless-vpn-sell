@@ -103,7 +103,14 @@ async def cb_plan(cb: CallbackQuery, settings: Settings) -> None:
         f"Цена: <b>{texts.fmt_money(plan.price, settings.currency)}</b>\n\n"
         "Оплата происходит с внутреннего баланса."
     )
-    await cb.message.edit_text(text, reply_markup=kb.confirm_buy(plan.id))
+    if settings.stars_enabled and plan.stars_price:
+        text += f"\nОплата Telegram Stars: <b>{plan.stars_price} ⭐</b>"
+    await cb.message.edit_text(
+        text,
+        reply_markup=kb.confirm_buy(
+            plan.id, plan.stars_price if settings.stars_enabled else None
+        ),
+    )
     await cb.answer()
 
 
