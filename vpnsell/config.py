@@ -30,7 +30,7 @@ def _get_int(name: str, default: int) -> int:
 
 @dataclass(frozen=True)
 class Plan:
-    """A purchasable tariff. A zero traffic_gb value is unspecified, not verified unlimited."""
+    """A purchasable tariff. A zero traffic_gb/device value means unlimited on the H1VLESS panel."""
 
     id: str
     title: str
@@ -148,7 +148,7 @@ def load_settings() -> Settings:
         drop_pending_updates=_get_bool("DROP_PENDING_UPDATES", True),
         db_path=_get("DB_PATH") or "./vpnsell.db",
         log_level=_get("LOG_LEVEL") or "INFO",
-        h1_api_url=_get("H1_API_URL") or "https://my.h1cloud.cc/api/v1",
+        h1_api_url=_get("H1_API_URL") or "https://your-panel-domain/api",
         h1_api_token=_get("H1_API_TOKEN"),
         h1_server_id=_get_int("H1_SERVER_ID", 178865),
         h1_verify_ssl=True,
