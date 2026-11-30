@@ -43,6 +43,8 @@ class H1CloudClient:
         try:
             async with session.request(method, url, ssl=True,
                     timeout=aiohttp.ClientTimeout(total=self._timeout), **kwargs) as resp:
+                if resp.status == 404:
+                    raise H1CloudError("Клиент не найден", "not_found")
                 if resp.status == 204:
                     data = {}
                 else:
@@ -50,8 +52,6 @@ class H1CloudClient:
                         data = await resp.json(content_type=None)
                     except (ValueError, aiohttp.ContentTypeError) as exc:
                         raise H1CloudError("Некорректный ответ H1Cloud API", "bad_response") from exc
-                if resp.status == 404:
-                    raise H1CloudError("Клиент не найден", "not_found")
                 if not 200 <= resp.status < 300:
                     detail = (data.get("message") or data.get("error") or f"HTTP {resp.status}") if isinstance(data, dict) else f"HTTP {resp.status}"
                     raise H1CloudError(f"H1Cloud API: {detail}", str(resp.status))
