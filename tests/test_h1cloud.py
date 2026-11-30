@@ -72,7 +72,31 @@ async def main():
     assert len(session.calls) == calls_before + 1
     assert session.calls[-1][2]["json"] == {"days": 30, "enable": True}
 
-    # An explicit zero remains explicit; no unlimited semantics are inferred.
+    # H1Cloud confirms that zero/omitted gb means unlimited traffic.
+    for unlimited_limit in (None, 0):
+        session.responses.append(({"client": {"email": "unlimited@example.test"}}, 201))
+        created_unlimited = await client.create_client(
+            "unlimited-client", 30, traffic_limit_gb=unlimited_limit
+        )
+        assert created_unlimited["email"] == "unlimited@example.test"
+        assert session.calls[-1][2]["json"] == {
+            "name": "unlimited-client", "days": 30,
+        }
+
+    calls_before = len(session.calls)
+    try:
+        await client.create_client("invalid-client", 30, traffic_limit_gb=-1)
+    except H1CloudError as exc:
+        assert exc.code == "invalid_traffic_limit"
+    else:
+        raise AssertionError("negative traffic quota must be rejected")
+    assert len(session.calls) == calls_before
+
+    # Zero on PATCH is omitted so the existing quota is preserved.
+    session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
+    await client.renew_client("returned@example.test", 30, traffic_limit_gb=0)
+    assert session.calls[-1][2]["json"] == {"days": 30, "enable": True}
+
     session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
     await client.renew_client("returned@example.test", 30, traffic_limit_gb=0)
     assert session.calls[-1][2]["json"] == {"days": 30, "enable": True, "gb": 0}
