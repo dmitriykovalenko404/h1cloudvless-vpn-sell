@@ -12,15 +12,10 @@ from .. import texts
 from ..config import Settings
 from ..db import Database
 from ..qr import make_qr
-from ..h1cloud import H1CloudError
 from ..vpn_service import VPNService
 
 log = logging.getLogger("vpnsell.handlers")
 router = Router(name="user")
-
-
-def _unknown_traffic_limit(exc: Exception) -> bool:
-    return isinstance(exc, H1CloudError) and exc.code == "traffic_limit_unconfirmed"
 
 
 def _display_name(message_or_cb) -> str:
@@ -96,14 +91,27 @@ async def cb_plan(cb: CallbackQuery, settings: Settings) -> None:
     if not plan:
         await cb.answer("Тариф не найден", show_alert=True)
         return
+    has_stars = settings.stars_enabled and bool(plan.stars_price)
+    payment_hint = (
+        "Оплатить можно с внутреннего баланса или Telegram Stars."
+        if has_stars else
+        "Оплата происходит с внутреннего баланса."
+    )
     text = (
         f"<b>{plan.title}</b>\n\n"
         f"Срок: {plan.days} дн.\n"
         f"Лимиты: {texts.fmt_quota(plan.traffic_gb, plan.devices)}\n"
         f"Цена: <b>{texts.fmt_money(plan.price, settings.currency)}</b>\n\n"
-        "Оплата происходит с внутреннего баланса."
+        f"{payment_hint}"
     )
-    await cb.message.edit_text(text, reply_markup=kb.confirm_buy(plan.id))
+    if has_stars:
+        text += f"\nЦена в Telegram Stars: <b>{plan.stars_price} ⭐</b>"
+    await cb.message.edit_text(
+        text,
+        reply_markup=kb.confirm_buy(
+            plan.id, plan.stars_price if has_stars else None
+        ),
+    )
     await cb.answer()
 
 
@@ -134,15 +142,11 @@ async def cb_pay(cb: CallbackQuery, settings: Settings, db: Database, vpn: VPNSe
         # Refund: the customer was charged but got nothing.
         await db.adjust_balance(cb.from_user.id, plan.price)
         log.warning("provision failed, refunded %s: %s", plan.price, exc)
-        message = (
-            "H1Cloud не подтвердил значение gb=0. В тарифе не задан проверенный "
-            "лимит трафика, поэтому создание клиента остановлено. Средства "
-            "возвращены на баланс; обратись к администратору."
-            if _unknown_traffic_limit(exc) else
+        await cb.message.edit_text(
             "Не удалось создать подписку на сервере. Средства возвращены на баланс, "
-            "попробуй позже или напиши администратору."
+            "попробуй позже или напиши администратору.",
+            reply_markup=kb.back_home(),
         )
-        await cb.message.edit_text(message, reply_markup=kb.back_home())
         return
 
     await db.record_order(cb.from_user.id, plan.id, plan.price, "purchase")
@@ -188,13 +192,10 @@ async def cb_trial(cb: CallbackQuery, settings: Settings, db: Database, vpn: VPN
     except Exception as exc:  # noqa: BLE001 - release the claim on failure
         await db.reset_trial(cb.from_user.id)
         log.warning("trial provision failed, released claim: %s", exc)
-        message = (
-            "Пробный период не активирован: H1Cloud не подтвердил значение gb=0, "
-            "а проверенный лимит трафика не задан. Обратись к администратору."
-            if _unknown_traffic_limit(exc) else
-            "Не удалось активировать пробный период. Попробуй позже."
+        await cb.message.edit_text(
+            "Не удалось активировать пробный период. Попробуй позже или обратись к администратору.",
+            reply_markup=kb.back_home(),
         )
-        await cb.message.edit_text(message, reply_markup=kb.back_home())
         return
 
     sub_url = vpn.subscription_url(sub.uuid, sub.vpn_name)
@@ -303,14 +304,10 @@ async def cb_dorenew(cb: CallbackQuery, settings: Settings, db: Database, vpn: V
     except Exception as exc:  # noqa: BLE001 - refund on any failure
         await db.adjust_balance(cb.from_user.id, plan.price)
         log.warning("renew failed, refunded %s: %s", plan.price, exc)
-        message = (
-            "H1Cloud не подтвердил значение gb=0. Продление с созданием нового "
-            "клиента остановлено; средства возвращены на баланс. Обратись к "
-            "администратору."
-            if _unknown_traffic_limit(exc) else
-            "Не удалось продлить на сервере. Средства возвращены на баланс, попробуй позже."
+        await cb.message.edit_text(
+            "Не удалось продлить на сервере. Средства возвращены на баланс, попробуй позже.",
+            reply_markup=kb.back_home(),
         )
-        await cb.message.edit_text(message, reply_markup=kb.back_home())
         return
 
     await db.record_order(cb.from_user.id, plan.id, plan.price, "renew")

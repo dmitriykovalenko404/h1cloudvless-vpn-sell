@@ -30,7 +30,7 @@ def _get_int(name: str, default: int) -> int:
 
 @dataclass(frozen=True)
 class Plan:
-    """A purchasable tariff. A zero traffic_gb value is unspecified, not verified unlimited."""
+    """A purchasable tariff. A zero traffic_gb/device value means unlimited on the H1VLESS panel."""
 
     id: str
     title: str
@@ -38,6 +38,7 @@ class Plan:
     price: int
     traffic_gb: int = 0
     devices: int = 0
+    stars_price: int | None = None
 
 
 def _parse_plans(raw: str) -> list[Plan]:
@@ -61,6 +62,9 @@ def _parse_plans(raw: str) -> list[Plan]:
                     price=int(price),
                     traffic_gb=int(traffic),
                     devices=int(devices),
+                    stars_price=(lambda value: value if value > 0 else None)(
+                        _get_int(f"STARS_PRICE_{pid.strip().upper()}", 0)
+                    ),
                 )
             )
         except ValueError:
@@ -69,10 +73,10 @@ def _parse_plans(raw: str) -> list[Plan]:
 
 
 _DEFAULT_PLANS = (
-    "m1:1 месяц:30:149:0:3;"
-    "m3:3 месяца:90:399:0:3;"
-    "m6:6 месяцев:180:699:0:3;"
-    "m12:1 год:365:1199:0:5"
+    "m1:1 месяц:30:149:0:1;"
+    "m3:3 месяца:90:399:0:1;"
+    "m6:6 месяцев:180:699:0:2;"
+    "m12:1 год:365:1199:0:3"
 )
 
 
@@ -107,6 +111,7 @@ class Settings:
     pay_currency: str
     pay_ttl_seconds: int
     pay_poll_interval: int
+    stars_enabled: bool
     topup_amounts: tuple[int, ...] = field(default_factory=tuple)
     plans: tuple[Plan, ...] = field(default_factory=tuple)
 
@@ -143,7 +148,7 @@ def load_settings() -> Settings:
         drop_pending_updates=_get_bool("DROP_PENDING_UPDATES", True),
         db_path=_get("DB_PATH") or "./vpnsell.db",
         log_level=_get("LOG_LEVEL") or "INFO",
-        h1_api_url=_get("H1_API_URL") or "https://my.h1cloud.cc/api/v1",
+        h1_api_url=_get("H1_API_URL") or "https://your-panel-domain/api",
         h1_api_token=_get("H1_API_TOKEN"),
         h1_server_id=_get_int("H1_SERVER_ID", 178865),
         h1_verify_ssl=True,
@@ -162,6 +167,7 @@ def load_settings() -> Settings:
         pay_currency=_get("PAY_CURRENCY") or (_get("CURRENCY") or "RUB"),
         pay_ttl_seconds=_get_int("PAY_TTL_SECONDS", 3600),
         pay_poll_interval=max(10, _get_int("PAY_POLL_INTERVAL", 30)),
+        stars_enabled=_get_bool("STARS_ENABLED", False),
         topup_amounts=topup_amounts,
         plans=plans,
     )

@@ -98,29 +98,31 @@ class FakeNode:
     async def get_client(self, name):
         return self.clients.get(name)
 
-    async def create_client(self, email, days, *, traffic_limit_gb=None):
+    async def create_client(self, name, days, *, traffic_limit_gb=0, device_limit=0):
         if self.fail:
             raise RuntimeError("node down")
-        if traffic_limit_gb is None or traffic_limit_gb <= 0:
-            raise ValueError("FakeNode refuses an unknown/non-positive traffic limit")
         self._uuid_seq += 1
         client = {
-            "email": email,
+            "name": name,
             "uuid": f"uuid-{self._uuid_seq}",
             "expires_at": int(time.time()) + days * 86400,
-            "link": f"vless://{email}@node?type=ws#H1",
-            "sub_links": [f"https://sub.example/{email}"],
+            "subscription_url": f"https://sub.example/{name}",
+            "device_limit": device_limit,
+            "traffic_limit_gb": traffic_limit_gb,
         }
-        self.clients[email] = client
+        self.clients[name] = client
         return client
 
-    async def renew_client(self, email, days, *, traffic_limit_gb=None):
+    async def renew_client(self, name, days, *, traffic_limit_gb=0, device_limit=0):
         if self.fail:
             raise RuntimeError("node down")
-        client = self.clients[email]
+        client = self.clients[name]
         self.last_renew_days = days
         self.last_renew_traffic_limit = traffic_limit_gb
-        client["expires_at"] = int(time.time()) + days * 86400
+        self.last_renew_device_limit = device_limit
+        client["expires_at"] = max(int(time.time()), client["expires_at"]) + days * 86400
+        client["traffic_limit_gb"] = traffic_limit_gb
+        client["device_limit"] = device_limit
         return client
 
     async def set_limits(self, email, **kw):
@@ -130,7 +132,7 @@ class FakeNode:
         client = self.clients.get(email)
         if not client:
             return []
-        return [client["link"], *client["sub_links"]]
+        return [client["subscription_url"]]
 
 
 def check(cond, msg):
@@ -178,9 +180,9 @@ async def main():
     subs = await db.list_subscriptions(UID)
     check(len(subs) == 1, "one subscription exists")
     check(subs[0].uuid is not None, "subscription has node uuid")
-    check(subs[0].client_email == "tg1001_m1", "API-returned client.email persisted")
-    check("vless://" in cb.message.text and "sub.example" in cb.message.text,
-          "only H1Cloud-provided links shown to user")
+    check(subs[0].client_email == "tg1001_m1", "API client name persisted")
+    check("sub.example" in cb.message.text,
+          "only panel-provided subscription links shown to user")
 
     print("5) renewal preserves unused paid time with days-from-now API semantics")
     sub = (await db.list_subscriptions(UID))[0]
@@ -193,11 +195,11 @@ async def main():
         price=149, traffic_gb=0, devices=3,
     )
     await vpn.renew(sub, zero_quota_renewal)
-    check(node.last_renew_days >= 41, f"renewal includes remaining days (got {node.last_renew_days})")
-    check(node.last_renew_traffic_limit is None,
-          "zero tariff limit is omitted from PATCH to preserve the existing provider limit")
+    check(node.last_renew_days == 30, f"panel receives only newly purchased days (got {node.last_renew_days})")
+    check(node.last_renew_traffic_limit == 0, "zero traffic limit is sent as unlimited")
+    check(node.last_renew_device_limit == 3, "device limit is applied on the panel")
     check(sub.expires_at >= old_expiry + 30 * 86400, "renewal does not discard paid remaining term")
-    check(sub.client_email == "tg1001_m1", "renewal continues using stored API email")
+    check(sub.client_email == "tg1001_m1", "renewal continues using stored API name")
 
     print("6) concurrent double-buy can't overdraw (atomic debit)")
     # Fund exactly one m1 (149). Two concurrent buys -> exactly one succeeds,
