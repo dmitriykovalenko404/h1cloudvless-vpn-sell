@@ -43,9 +43,6 @@ class VPNService:
         # H1Cloud owns subscription URLs; never synthesize one from local data.
         return ""
 
-    async def _read_node_client(self, sub: Subscription) -> dict | None:
-        return await self.client.get_client(sub.client_email or sub.vpn_name)
-
     async def provision(self, telegram_id: int, plan: Plan, *, is_trial: bool = False) -> Subscription:
         suffix = "trial" if is_trial else plan.id
         vpn_name = self._vpn_name(telegram_id, suffix)
@@ -98,14 +95,13 @@ class VPNService:
         now = int(time.time())
         email = sub.client_email or sub.vpn_name
         existing_node = await self.client.get_client(email)
+        remaining = max(sub.expires_at - now, 0)
+        days = plan.days + math.ceil(remaining / DAY)
         if existing_node is None:
             node_client = await self.client.create_client(
-                sub.vpn_name, plan.days + math.ceil(max(sub.expires_at - now, 0) / DAY),
-                traffic_limit_gb=plan.traffic_gb,
+                sub.vpn_name, days, traffic_limit_gb=plan.traffic_gb,
             )
         else:
-            remaining = max(sub.expires_at - now, 0)
-            days = plan.days + math.ceil(remaining / DAY)
             node_client = await self.client.renew_client(
                 email, days, traffic_limit_gb=plan.traffic_gb
             )
