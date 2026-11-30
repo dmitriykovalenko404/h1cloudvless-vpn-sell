@@ -77,18 +77,21 @@ class VPNService:
             expiry = now + days * DAY
 
         if existing_sub is not None:
-            await self.db.update_subscription(existing_sub.id, expires_at=expiry,
-                                               uuid=str(node_uuid) if node_uuid else None,
-                                               client_email=email)
+            await self.db.update_subscription(
+                existing_sub.id, expires_at=expiry,
+                uuid=str(node_uuid) if node_uuid else None,
+                client_email=email, devices=plan.devices,
+            )
             existing_sub.expires_at = expiry
             existing_sub.uuid = str(node_uuid) if node_uuid else existing_sub.uuid
             existing_sub.client_email = email
+            existing_sub.devices = plan.devices
             return existing_sub
 
         sub = Subscription(
             id=0, telegram_id=telegram_id, vpn_name=vpn_name, uuid=str(node_uuid) if node_uuid else None,
             plan_id=plan.id, expires_at=expiry, traffic_gb=plan.traffic_gb,
-            devices=0, is_trial=is_trial, created_at=now, client_email=email,
+            devices=max(0, plan.devices), is_trial=is_trial, created_at=now, client_email=email,
         )
         sub.id = await self.db.add_subscription(sub)
         log.info("Provisioned H1Cloud client %s for user %s (trial=%s)", email, telegram_id, is_trial)
@@ -119,11 +122,15 @@ class VPNService:
         expiry = _expiry_timestamp(node_client.get("expires_at") or node_client.get("expire_at"))
         if expiry is None:
             expiry = now + days * DAY
-        await self.db.update_subscription(sub.id, expires_at=expiry,
-            uuid=str(node_uuid) if node_uuid else None, client_email=returned_email)
+        await self.db.update_subscription(
+            sub.id, expires_at=expiry,
+            uuid=str(node_uuid) if node_uuid else None,
+            client_email=returned_email, devices=plan.devices,
+        )
         sub.expires_at = expiry
         sub.uuid = str(node_uuid) if node_uuid else sub.uuid
         sub.client_email = returned_email
+        sub.devices = max(0, plan.devices)
         return sub
 
     async def links_for(self, sub: Subscription) -> list[str]:
