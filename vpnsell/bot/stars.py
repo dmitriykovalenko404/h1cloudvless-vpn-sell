@@ -149,7 +149,18 @@ async def on_successful_payment(
 
 
 @router.message(Command("paysupport"))
-async def cmd_pay_support(message: Message) -> None:
-    await message.answer(
-        "По вопросам оплаты Telegram Stars напиши администратору бота."
-    )
+async def cmd_pay_support(message: Message, settings: Settings) -> None:
+    """Give the user a direct contact link when an admin ID is configured."""
+    if settings.admin_ids:
+        admin_id = min(settings.admin_ids)
+        support_text = (
+            "По вопросам оплаты Telegram Stars напиши администратору: "
+            f'<a href="tg://user?id={admin_id}">связаться с поддержкой</a>.\n'
+            "Укажи дату и время платежа."
+        )
+    else:
+        support_text = (
+            "По вопросам оплаты напиши владельцу бота через канал, "
+            "в котором ты получил ссылку на бота. Укажи дату и время платежа."
+        )
+    await message.answer(support_text)
