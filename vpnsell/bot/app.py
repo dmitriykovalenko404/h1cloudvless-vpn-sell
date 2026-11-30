@@ -15,7 +15,7 @@ from ..h1cloud import H1CloudClient
 from ..payments import PaymentClient
 from ..poller import run_poller
 from ..vpn_service import VPNService
-from . import admin, errors, handlers, topup
+from . import admin, errors, handlers, topup, stars
 
 log = logging.getLogger("vpnsell")
 
@@ -72,6 +72,7 @@ async def main() -> None:
 
     dp.include_router(admin.router)
     dp.include_router(topup.router)
+    dp.include_router(stars.router)
     dp.include_router(handlers.router)
     dp.include_router(errors.router)
 
