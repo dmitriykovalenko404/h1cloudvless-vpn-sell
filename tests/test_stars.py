@@ -37,6 +37,13 @@ async def main():
     assert first is True
     assert second is False
     await db.set_stars_payment_status("charge-unique-1", "completed")
+
+    # Stars amounts are XTR, not RUB; they must not inflate RUB revenue.
+    await db.record_order(501, "m1", 149, "purchase")
+    await db.record_order(501, "m3", 399, "stars_purchase")
+    stats = await db.stats()
+    assert stats["revenue"] == 149
+
     await db.close()
     print("ALL TELEGRAM STARS CHECKS PASSED")
 
