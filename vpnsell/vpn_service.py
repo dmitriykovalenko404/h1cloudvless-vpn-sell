@@ -37,7 +37,8 @@ class VPNService:
         suffix = "trial" if is_trial else plan.id
         vpn_name = self._vpn_name(telegram_id, suffix)
         existing_sub = await self.db.get_subscription_by_name(vpn_name)
-        # The panel keys clients by name; ignore the legacy DB email column on lookup.\n        client_name = vpn_name
+        # The panel keys clients by name; ignore the legacy DB email column on lookup.
+        client_name = vpn_name
         now = int(time.time())
         existing_node = await self.client.get_client(client_name)
         if existing_node is None:
@@ -63,7 +64,8 @@ class VPNService:
         log.info("Provisioned H1VLESS client %s for user %s (trial=%s)", returned_name, telegram_id, is_trial)
         return sub
     async def renew(self, sub: Subscription, plan: Plan) -> Subscription:
-        # vpn_name is the stable H1VLESS name; client_email is a legacy column name.\n        client_name = sub.vpn_name
+        # vpn_name is the stable H1VLESS name; client_email is a legacy column name.
+        client_name = sub.vpn_name
         existing_node = await self.client.get_client(client_name)
         if existing_node is None:
             node_client = await self.client.create_client(sub.vpn_name, plan.days, traffic_limit_gb=plan.traffic_gb, device_limit=plan.devices)
