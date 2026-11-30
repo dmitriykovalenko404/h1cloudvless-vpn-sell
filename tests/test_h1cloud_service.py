@@ -179,3 +179,5 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+# Regression coverage: zero-quota rejection is exercised through the real client.
