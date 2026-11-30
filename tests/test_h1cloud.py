@@ -1,4 +1,4 @@
-"""Contract tests for the official H1Cloud Client API adapter."""
+"""Contract tests against the documented H1Cloud Client API field names."""
 from __future__ import annotations
 
 import asyncio
@@ -37,8 +37,10 @@ class FakeSession:
 
 
 async def main():
-    client = H1CloudClient("https://my.h1cloud.cc/api/v1", "test-key",
-                           server_id=178865, verify_ssl=False, timeout=1)
+    client = H1CloudClient(
+        "https://my.h1cloud.net/api/v1", "test-key",
+        server_id=178865, verify_ssl=False, timeout=1,
+    )
     session = FakeSession()
     client._session = session
 
@@ -53,33 +55,49 @@ async def main():
     assert client._timeout >= 30
 
     session.responses.append(({"client": {
-        "email": "returned@example.test", "link": "vless://from-api",
+        "email": "returned@example.test",
+        "link": "vless://from-api",
         "sub_links": ["https://sub.from-api"],
     }}, 201))
-    created = await client.create_client("requested@example.test", 30, traffic_limit_gb=10)
+    created = await client.create_client(
+        "requested-name", 30, traffic_limit_gb=10
+    )
     assert created["email"] == "returned@example.test"
     method, url, kwargs = session.calls[-1]
-    assert method == "POST" and url.endswith("/servers/178865/clients")
-    payload = kwargs["json"]
-    assert payload["email"] == "requested@example.test" and payload["days"] == 30
-    assert "device_limit" not in payload
+    assert method == "POST"
+    assert url.endswith("/servers/178865/clients")
+    # Assert the documented contract independently of implementation names.
+    assert kwargs["json"] == {"name": "requested-name", "gb": 10, "days": 30}
+
+    # The API-returned client.email, not the requested name, is the identifier
+    # used by every subsequent endpoint.
+    session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
+    fetched = await client.get_client(created["email"])
+    assert fetched["email"] == "returned@example.test"
+    assert session.calls[-1][1].endswith(
+        "/servers/178865/clients/returned%40example.test"
+    )
 
     session.responses.append(({"client": {"email": "returned@example.test"}}, 200))
-    await client.renew_client("returned@example.test", 47)
+    await client.renew_client(created["email"], 47, traffic_limit_gb=25)
     method, url, kwargs = session.calls[-1]
-    assert method == "PATCH" and url.endswith("/servers/178865/clients/returned%40example.test")
-    assert kwargs["json"] == {"days": 47}
+    assert method == "PATCH"
+    assert url.endswith("/servers/178865/clients/returned%40example.test")
+    assert kwargs["json"] == {"gb": 25, "days": 47, "enable": True}
 
     session.responses.append(({"client": {
-        "email": "returned@example.test", "link": "vless://from-api",
+        "email": "returned@example.test",
+        "link": "vless://from-api",
         "sub_links": ["https://sub.from-api"],
     }}, 200))
-    links = await client.get_links("returned@example.test")
+    links = await client.get_links(created["email"])
     assert links == ["vless://from-api", "https://sub.from-api"]
 
     session.responses.append(({}, 204))
-    assert await client.delete_client("returned@example.test") is True
-    assert session.calls[-1][0] == "DELETE"
+    assert await client.delete_client(created["email"]) is True
+    method, url, _ = session.calls[-1]
+    assert method == "DELETE"
+    assert url.endswith("/servers/178865/clients/returned%40example.test")
 
     print("ALL H1CLOUD API CONTRACT CHECKS PASSED")
 

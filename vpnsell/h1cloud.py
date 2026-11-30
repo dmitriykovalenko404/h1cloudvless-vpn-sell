@@ -1,19 +1,25 @@
 """Async client for the official H1Cloud Client API."""
 from __future__ import annotations
+
 import logging
 from urllib.parse import quote
+
 import aiohttp
 
 log = logging.getLogger("vpnsell.h1cloud")
+
 
 class H1CloudError(Exception):
     def __init__(self, message: str, code: str | None = None):
         super().__init__(message)
         self.code = code
 
+
 class H1CloudClient:
-    def __init__(self, base_url: str, token: str, *, server_id: int = 178865,
-                 verify_ssl: bool = True, timeout: int = 30):
+    def __init__(
+        self, base_url: str, token: str, *, server_id: int = 178865,
+        verify_ssl: bool = True, timeout: int = 30,
+    ):
         self._base_url = base_url.rstrip("/")
         self._token = token
         self._server_id = int(server_id)
@@ -30,7 +36,8 @@ class H1CloudClient:
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession(headers={
-                "Accept": "application/json", "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
                 "Authorization": f"Bearer {self._token}",
             })
         return self._session
@@ -41,8 +48,10 @@ class H1CloudClient:
         session = await self._get_session()
         url = f"{self._base_url}{path}"
         try:
-            async with session.request(method, url, ssl=True,
-                    timeout=aiohttp.ClientTimeout(total=self._timeout), **kwargs) as resp:
+            async with session.request(
+                method, url, ssl=True,
+                timeout=aiohttp.ClientTimeout(total=self._timeout), **kwargs,
+            ) as resp:
                 if resp.status == 404:
                     raise H1CloudError("Клиент не найден", "not_found")
                 if resp.status == 204:
@@ -51,9 +60,13 @@ class H1CloudClient:
                     try:
                         data = await resp.json(content_type=None)
                     except (ValueError, aiohttp.ContentTypeError) as exc:
-                        raise H1CloudError("Некорректный ответ H1Cloud API", "bad_response") from exc
+                        raise H1CloudError(
+                            "Некорректный ответ H1Cloud API", "bad_response"
+                        ) from exc
                 if not 200 <= resp.status < 300:
-                    detail = (data.get("message") or data.get("error") or f"HTTP {resp.status}") if isinstance(data, dict) else f"HTTP {resp.status}"
+                    detail = (
+                        data.get("message") or data.get("error") or f"HTTP {resp.status}"
+                    ) if isinstance(data, dict) else f"HTTP {resp.status}"
                     raise H1CloudError(f"H1Cloud API: {detail}", str(resp.status))
         except H1CloudError:
             raise
@@ -78,34 +91,48 @@ class H1CloudClient:
 
     async def get_client(self, email: str) -> dict | None:
         try:
-            data = await self._request("GET", f"{self._clients_path()}/{quote(email, safe='')}")
+            data = await self._request(
+                "GET", f"{self._clients_path()}/{quote(email, safe='')}"
+            )
         except H1CloudError as exc:
             if exc.code in {"not_found", "404", "client_not_found", "user_not_found"}:
                 return None
             raise
         return self._client(data)
 
-    async def create_client(self, email: str, days: int, *, traffic_limit_gb: int = 0) -> dict:
-        payload: dict[str, object] = {"email": email, "days": max(1, int(days))}
-        if traffic_limit_gb > 0:
-            payload["traffic_limit_gb"] = int(traffic_limit_gb)
-        return self._client(await self._request("POST", self._clients_path(), json=payload))
+    async def create_client(
+        self, email: str, days: int, *, traffic_limit_gb: int = 0,
+    ) -> dict:
+        # H1Cloud expects a client name here; the API response supplies its
+        # canonical email, which callers must persist for all later operations.
+        payload = {
+            "name": email,
+            "gb": max(0, int(traffic_limit_gb)),
+            "days": max(1, int(days)),
+        }
+        return self._client(await self._request(
+            "POST", self._clients_path(), json=payload
+        ))
 
-    async def renew_client(self, email: str, days: int, *, traffic_limit_gb: int | None = None) -> dict:
-        payload: dict[str, object] = {"days": max(1, int(days))}
-        if traffic_limit_gb is not None and traffic_limit_gb > 0:
-            payload["traffic_limit_gb"] = int(traffic_limit_gb)
-        return self._client(await self._request("PATCH", f"{self._clients_path()}/{quote(email, safe='')}", json=payload))
-
-    async def set_limits(self, email: str, *, traffic_limit_gb: int | None = None) -> dict:
-        payload = {"traffic_limit_gb": int(traffic_limit_gb)} if traffic_limit_gb is not None and traffic_limit_gb > 0 else {}
-        if not payload:
-            return {}
-        return self._client(await self._request("PATCH", f"{self._clients_path()}/{quote(email, safe='')}", json=payload))
+    async def renew_client(
+        self, email: str, days: int, *, traffic_limit_gb: int | None = None,
+    ) -> dict:
+        payload = {
+            "gb": max(0, int(traffic_limit_gb or 0)),
+            "days": max(1, int(days)),
+            "enable": True,
+        }
+        return self._client(await self._request(
+            "PATCH",
+            f"{self._clients_path()}/{quote(email, safe='')}",
+            json=payload,
+        ))
 
     async def delete_client(self, email: str) -> bool:
         try:
-            await self._request("DELETE", f"{self._clients_path()}/{quote(email, safe='')}")
+            await self._request(
+                "DELETE", f"{self._clients_path()}/{quote(email, safe='')}"
+            )
             return True
         except H1CloudError as exc:
             if exc.code in {"not_found", "404", "client_not_found", "user_not_found"}:
@@ -121,9 +148,16 @@ class H1CloudClient:
         if isinstance(direct, str) and direct.startswith(("vless://", "https://")):
             links.append(direct)
         sub_links = client.get("sub_links")
-        values = sub_links.values() if isinstance(sub_links, dict) else sub_links if isinstance(sub_links, list) else [sub_links]
+        values = (
+            sub_links.values() if isinstance(sub_links, dict)
+            else sub_links if isinstance(sub_links, list) else [sub_links]
+        )
         for value in values:
-            if isinstance(value, str) and value.startswith(("vless://", "https://")) and value not in links:
+            if (
+                isinstance(value, str)
+                and value.startswith(("vless://", "https://"))
+                and value not in links
+            ):
                 links.append(value)
         return links
 
