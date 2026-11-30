@@ -51,6 +51,7 @@ class FakeHTTPSession:
     """In-memory H1Cloud API emulator; never opens a network connection."""
 
     def __init__(self):
+        self.closed = False
         self.calls = []
         self.clients = {}
 
