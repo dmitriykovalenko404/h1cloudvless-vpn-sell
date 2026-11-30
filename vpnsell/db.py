@@ -525,6 +525,14 @@ class Database:
             return cur.rowcount == 1
         return await self._run(_op)
 
+    async def get_stars_payment_status(self, charge_id: str) -> str | None:
+        def _op():
+            row = self._conn.execute(
+                "SELECT status FROM stars_payments WHERE charge_id = ?", (charge_id,)
+            ).fetchone()
+            return str(row["status"]) if row else None
+        return await self._run(_op)
+
     async def set_stars_payment_status(self, charge_id: str, status: str) -> None:
         def _op():
             self._conn.execute(
