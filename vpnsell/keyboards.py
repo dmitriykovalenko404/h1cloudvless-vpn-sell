@@ -65,9 +65,11 @@ def plans_menu(settings: Settings) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def confirm_buy(plan_id: str) -> InlineKeyboardMarkup:
+def confirm_buy(plan_id: str, stars_price: int | None = None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text="✅ Оплатить с баланса", callback_data=f"pay:{plan_id}")
+    if stars_price is not None and stars_price > 0:
+        kb.button(text=f"⭐ Оплатить {stars_price} Stars", callback_data=f"stars:{plan_id}")
     kb.button(text="⬅️ Назад", callback_data="buy")
     kb.adjust(1)
     return kb.as_markup()
