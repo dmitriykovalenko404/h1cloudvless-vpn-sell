@@ -103,26 +103,13 @@ class H1CloudClient:
     async def create_client(
         self, email: str, days: int, *, traffic_limit_gb: int | None = None,
     ) -> dict:
-        # H1Cloud's meaning for gb=0 is not officially confirmed. Refuse to
-        # create a client with a missing/non-positive limit rather than guess.
-        if traffic_limit_gb is None:
-            raise H1CloudError(
-                "Лимит трафика не задан: значение gb=0 не подтверждено H1Cloud",
-                "traffic_limit_unconfirmed",
-            )
-        try:
+        # H1Cloud confirms that omitted gb means unlimited traffic.
+        # Send gb only for a positive finite quota; zero/None omit the field.
+        payload = {"name": email, "days": max(1, int(days))}
+        if traffic_limit_gb is not None:
             limit_gb = int(traffic_limit_gb)
-        except (TypeError, ValueError) as exc:
-            raise H1CloudError(
-                "Некорректный лимит трафика: укажите положительное число ГБ",
-                "invalid_traffic_limit",
-            ) from exc
-        if limit_gb <= 0:
-            raise H1CloudError(
-                "Лимит трафика должен быть положительным: значение gb=0 "
-                "не подтверждено H1Cloud",
-                "traffic_limit_unconfirmed",
-            )
+            if limit_gb > 0:
+                payload["gb"] = limit_gb
         # H1Cloud expects a client name here; the API response supplies its
         # canonical email, which callers must persist for all later operations.
         payload = {
@@ -137,15 +124,14 @@ class H1CloudClient:
     async def renew_client(
         self, email: str, days: int, *, traffic_limit_gb: int | None = None,
     ) -> dict:
-        # Omitted limit means preserve the current H1Cloud traffic limit.
-        # An explicitly supplied zero is passed through unchanged: its meaning
-        # is not documented here, so tariff semantics must not be inferred.
+        # H1Cloud confirms that omitting gb preserves the current traffic limit.
+        # For an unlimited tariff (zero), keep gb omitted on PATCH.
         payload = {
             "days": max(1, int(days)),
             "enable": True,
         }
-        if traffic_limit_gb is not None:
-            payload["gb"] = max(0, int(traffic_limit_gb))
+        if traffic_limit_gb is not None and int(traffic_limit_gb) > 0:
+            payload["gb"] = int(traffic_limit_gb)
         return self._client(await self._request(
             "PATCH",
             f"{self._clients_path()}/{quote(email, safe='')}",
