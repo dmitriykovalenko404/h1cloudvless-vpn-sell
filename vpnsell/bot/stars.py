@@ -101,8 +101,20 @@ async def on_successful_payment(
         charge_id, message.from_user.id, plan.id, payment.total_amount
     )
     if not claimed:
-        log.warning("Duplicate Telegram Stars update ignored: %s", charge_id)
-        await message.answer("Этот платёж уже обработан.")
+        status = await db.get_stars_payment_status(charge_id)
+        log.warning("Duplicate Telegram Stars update ignored: %s (status=%s)", charge_id, status)
+        if status == "processing":
+            await message.answer(
+                "Этот платёж уже принят и обрабатывается. Не оплачивай повторно. "
+                "Если подписка не появилась, напиши в поддержку и укажи время платежа."
+            )
+        elif status == "refund_pending":
+            await message.answer(
+                "Платёж уже принят, но возврат требует проверки поддержки. "
+                "Не оплачивай повторно; напиши администратору."
+            )
+        else:
+            await message.answer("Этот платёж уже обработан. Повторно оплачивать не нужно.")
         return
 
     try:
