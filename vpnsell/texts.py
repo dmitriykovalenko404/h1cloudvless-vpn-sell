@@ -26,7 +26,7 @@ def fmt_expiry(expires_at: int) -> str:
 
 
 def fmt_quota(traffic_gb: int, devices: int) -> str:
-    traffic = "безлимит" if traffic_gb <= 0 else f"{traffic_gb} ГБ"
+    traffic = "лимит трафика не указан" if traffic_gb <= 0 else f"{traffic_gb} ГБ"
     return traffic
 
 

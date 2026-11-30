@@ -77,6 +77,18 @@ async def main():
     await client.renew_client("returned@example.test", 30, traffic_limit_gb=0)
     assert session.calls[-1][2]["json"] == {"days": 30, "enable": True, "gb": 0}
 
+    # Missing/zero limits are rejected locally: no POST and no guessed gb value.
+    for invalid_limit in (None, 0):
+        calls_before = len(session.calls)
+        try:
+            await client.create_client("must-not-exist", 30, traffic_limit_gb=invalid_limit)
+        except H1CloudError as exc:
+            assert exc.code == "traffic_limit_unconfirmed"
+            assert "не подтверждено" in str(exc)
+        else:
+            raise AssertionError(f"traffic limit {invalid_limit!r} must be rejected")
+        assert len(session.calls) == calls_before
+
     session.responses.append(({"client": {
         "email": "returned@example.test",
         "link": "vless://from-api",

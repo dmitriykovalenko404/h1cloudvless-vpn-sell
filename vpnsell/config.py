@@ -30,7 +30,7 @@ def _get_int(name: str, default: int) -> int:
 
 @dataclass(frozen=True)
 class Plan:
-    """A purchasable tariff. traffic_gb / devices of 0 mean unlimited."""
+    """A purchasable tariff. A zero traffic_gb value is unspecified, not verified unlimited."""
 
     id: str
     title: str

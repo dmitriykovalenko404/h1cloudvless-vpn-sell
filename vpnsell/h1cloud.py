@@ -101,13 +101,33 @@ class H1CloudClient:
         return self._client(data)
 
     async def create_client(
-        self, email: str, days: int, *, traffic_limit_gb: int = 0,
+        self, email: str, days: int, *, traffic_limit_gb: int | None = None,
     ) -> dict:
+        # H1Cloud's meaning for gb=0 is not officially confirmed. Refuse to
+        # create a client with a missing/non-positive limit rather than guess.
+        if traffic_limit_gb is None:
+            raise H1CloudError(
+                "Лимит трафика не задан: значение gb=0 не подтверждено H1Cloud",
+                "traffic_limit_unconfirmed",
+            )
+        try:
+            limit_gb = int(traffic_limit_gb)
+        except (TypeError, ValueError) as exc:
+            raise H1CloudError(
+                "Некорректный лимит трафика: укажите положительное число ГБ",
+                "invalid_traffic_limit",
+            ) from exc
+        if limit_gb <= 0:
+            raise H1CloudError(
+                "Лимит трафика должен быть положительным: значение gb=0 "
+                "не подтверждено H1Cloud",
+                "traffic_limit_unconfirmed",
+            )
         # H1Cloud expects a client name here; the API response supplies its
         # canonical email, which callers must persist for all later operations.
         payload = {
             "name": email,
-            "gb": max(0, int(traffic_limit_gb)),
+            "gb": limit_gb,
             "days": max(1, int(days)),
         }
         return self._client(await self._request(
