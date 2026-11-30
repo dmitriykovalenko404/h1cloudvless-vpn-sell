@@ -201,7 +201,17 @@ async def main():
     check("vless://" in cb.message.text and "sub.example" in cb.message.text,
           "only H1Cloud-provided links shown to user")
 
-    print("5) concurrent double-buy can't overdraw (atomic debit)")
+    print("5) renewal preserves unused paid time with days-from-now API semantics")
+    sub = (await db.list_subscriptions(UID))[0]
+    sub.expires_at = int(time.time()) + 11 * 86400
+    await db.update_subscription(sub.id, expires_at=sub.expires_at)
+    old_expiry = sub.expires_at
+    await vpn.renew(sub, settings.plan_by_id("m1"))
+    check(node.last_renew_days >= 41, f"renewal includes remaining days (got {node.last_renew_days})")
+    check(sub.expires_at >= old_expiry + 30 * 86400, "renewal does not discard paid remaining term")
+    check(sub.client_email == "tg1001_m1", "renewal continues using stored API email")
+
+    print("11) concurrent double-buy can't overdraw (atomic debit)")
     # Fund exactly one m1 (149). Two concurrent buys -> exactly one succeeds,
     # the other is refused; balance can't go negative.
     await db.adjust_balance(UID, -(u.balance))  # zero it out
