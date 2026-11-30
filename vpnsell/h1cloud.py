@@ -108,6 +108,8 @@ class H1CloudClient:
         payload = {"name": email, "days": max(1, int(days))}
         if traffic_limit_gb is not None:
             limit_gb = int(traffic_limit_gb)
+            if limit_gb < 0:
+                raise H1CloudError("Лимит трафика не может быть отрицательным", "invalid_traffic_limit")
             if limit_gb > 0:
                 payload["gb"] = limit_gb
         # The API response supplies the canonical email for later operations.
