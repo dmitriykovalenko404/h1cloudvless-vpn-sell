@@ -50,7 +50,7 @@ class VPNService:
             raise H1CloudError("H1VLESS API не вернул name клиента", "missing_name")
         returned_name = returned_name.strip()
         node_uuid = node_client.get("uuid") or (existing_node or {}).get("uuid")
-        expiry = _client_expiry(node_client) or _client_expiry(existing_node) or now + plan.days * DAY
+        expiry = _client_expiry(node_client) or (max(now, _client_expiry(existing_node) or now) + plan.days * DAY)
         if existing_sub is not None:
             await self.db.update_subscription(existing_sub.id, expires_at=expiry, uuid=str(node_uuid) if node_uuid else None, client_email=returned_name, devices=plan.devices)
             existing_sub.expires_at, existing_sub.client_email = expiry, returned_name
