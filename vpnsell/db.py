@@ -545,7 +545,7 @@ class Database:
                 (int(time.time()),),
             ).fetchone()["c"]
             revenue = conn.execute(
-                "SELECT COALESCE(SUM(amount), 0) s FROM orders WHERE kind IN ('purchase', 'stars_purchase')"
+                "SELECT COALESCE(SUM(amount), 0) s FROM orders WHERE kind = 'purchase'"
             ).fetchone()["s"]
             return {"users": users, "active_subs": active, "revenue": revenue}
 
