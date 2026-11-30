@@ -55,6 +55,9 @@ class FakeHTTPSession:
         self.calls = []
         self.clients = {}
 
+    async def close(self):
+        self.closed = True
+
     def request(self, method, url, **kwargs):
         self.calls.append((method, url, kwargs))
         payload = kwargs.get("json") or {}
