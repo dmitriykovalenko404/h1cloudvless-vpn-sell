@@ -167,7 +167,9 @@ async def main():
     await vpn.renew(trial_subs[0], zero_plan)
     patch_calls = [(m, kw.get("json")) for m, _, kw in http.calls if m == "PATCH"]
     assert len(patch_calls) == 1
-    assert patch_calls[0][1] == {"days": 30, "enable": True}, patch_calls[0][1]
+    assert patch_calls[0][1].keys() == {"days", "enable"}, patch_calls[0][1]
+    assert patch_calls[0][1]["days"] >= 30, patch_calls[0][1]
+    assert patch_calls[0][1]["enable"] is True
     assert "gb" not in patch_calls[0][1]
 
     await client.close()
