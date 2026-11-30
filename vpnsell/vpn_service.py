@@ -1,16 +1,33 @@
-"""Provisioning service: creates/renews VLESS clients on the node and keeps
-the local subscription records in sync."""
+"""Provisioning service for official H1Cloud Client API clients."""
 from __future__ import annotations
-
 import logging
+import math
 import time
-
+from datetime import datetime, timezone
 from .config import Plan, Settings
 from .db import Database, Subscription
-from .h1cloud import H1CloudClient, H1CloudError, sanitize_name
+from .h1cloud import H1CloudClient, H1CloudError
 
 log = logging.getLogger("vpnsell.vpn")
+DAY = 86400
 
+def _expiry_timestamp(value) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(float(value))
+        except ValueError:
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return int(parsed.timestamp())
+            except ValueError:
+                return None
+    return None
 
 class VPNService:
     def __init__(self, settings: Settings, db: Database, client: H1CloudClient):
@@ -19,109 +36,96 @@ class VPNService:
         self.client = client
 
     def _vpn_name(self, telegram_id: int, suffix: str) -> str:
-        """Stable, node-safe name unique per user + slot."""
-        return sanitize_name(f"tg{telegram_id}_{suffix}")
+        # The API's email field is the stable client identifier in this store.
+        return f"tg{telegram_id}_{suffix}"
 
     def subscription_url(self, uuid: str | None, vpn_name: str) -> str:
-        template = self.settings.sub_public_url
-        if not template:
-            return ""
-        return template.replace("{uuid}", uuid or vpn_name)
+        # H1Cloud owns subscription URLs; never synthesize one from local data.
+        return ""
 
-    async def provision(
-        self, telegram_id: int, plan: Plan, *, is_trial: bool = False
-    ) -> Subscription:
-        """Create a brand-new subscription on the node and store it locally."""
+    async def _read_node_client(self, sub: Subscription) -> dict | None:
+        return await self.client.get_client(sub.client_email or sub.vpn_name)
+
+    async def provision(self, telegram_id: int, plan: Plan, *, is_trial: bool = False) -> Subscription:
         suffix = "trial" if is_trial else plan.id
         vpn_name = self._vpn_name(telegram_id, suffix)
+        existing_sub = await self.db.get_subscription_by_name(vpn_name)
+        lookup_email = existing_sub.client_email if existing_sub and existing_sub.client_email else vpn_name
+        now = int(time.time())
+        existing_node = await self.client.get_client(lookup_email)
 
-        # If a client with this name already lingers on the node, reuse it by
-        # renewing rather than failing on user_already_exists.
-        existing_node = await self.client.get_client(vpn_name)
         if existing_node is None:
-            await self.client.create_client(
-                vpn_name,
-                plan.days,
-                traffic_limit_gb=plan.traffic_gb,
-                device_limit=plan.devices,
+            node_client = await self.client.create_client(
+                vpn_name, plan.days, traffic_limit_gb=plan.traffic_gb
             )
         else:
-            await self.client.renew_client(vpn_name, plan.days)
-            await self.client.set_limits(
-                vpn_name,
-                traffic_limit_gb=plan.traffic_gb,
-                device_limit=plan.devices,
+            remaining = max((existing_sub.expires_at if existing_sub else
+                             (_expiry_timestamp(existing_node.get("expires_at")) or now)) - now, 0)
+            days = plan.days + math.ceil(remaining / DAY)
+            node_client = await self.client.renew_client(
+                lookup_email, days, traffic_limit_gb=plan.traffic_gb
             )
 
-        node_client = await self.client.get_client(vpn_name)
-        uuid = str(node_client.get("uuid")) if node_client else None
-        expires_at = int(time.time()) + plan.days * 86400
-        if node_client and node_client.get("expires_at"):
-            try:
-                expires_at = int(node_client["expires_at"])
-            except (TypeError, ValueError):
-                pass
+        email = node_client.get("email") or (existing_node or {}).get("email")
+        if not isinstance(email, str) or not email.strip():
+            raise H1CloudError("H1Cloud API did not return client.email", "missing_email")
+        email = email.strip()
+        node_uuid = node_client.get("uuid") or (existing_node or {}).get("uuid")
+        expiry = _expiry_timestamp(node_client.get("expires_at") or node_client.get("expire_at"))
+        if expiry is None:
+            expiry = now + (plan.days if existing_node is None else days) * DAY
 
-        # If the user already holds this plan slot, extend the existing record
-        # instead of inserting a duplicate (vpn_name is UNIQUE).
-        existing_sub = await self.db.get_subscription_by_name(vpn_name)
         if existing_sub is not None:
-            base = max(existing_sub.expires_at, int(time.time()))
-            new_expiry = expires_at if existing_node is None else base + plan.days * 86400
-            await self.db.update_subscription(existing_sub.id, expires_at=new_expiry, uuid=uuid)
-            existing_sub.expires_at = new_expiry
-            existing_sub.uuid = uuid
-            log.info("Re-provisioned existing %s for user %s", vpn_name, telegram_id)
+            await self.db.update_subscription(existing_sub.id, expires_at=expiry,
+                                               uuid=str(node_uuid) if node_uuid else None,
+                                               client_email=email)
+            existing_sub.expires_at = expiry
+            existing_sub.uuid = str(node_uuid) if node_uuid else existing_sub.uuid
+            existing_sub.client_email = email
             return existing_sub
 
         sub = Subscription(
-            id=0,
-            telegram_id=telegram_id,
-            vpn_name=vpn_name,
-            uuid=uuid,
-            plan_id=plan.id,
-            expires_at=expires_at,
-            traffic_gb=plan.traffic_gb,
-            devices=plan.devices,
-            is_trial=is_trial,
-            created_at=int(time.time()),
+            id=0, telegram_id=telegram_id, vpn_name=vpn_name, uuid=str(node_uuid) if node_uuid else None,
+            plan_id=plan.id, expires_at=expiry, traffic_gb=plan.traffic_gb,
+            devices=0, is_trial=is_trial, created_at=now, client_email=email,
         )
         sub.id = await self.db.add_subscription(sub)
-        log.info("Provisioned %s for user %s (trial=%s)", vpn_name, telegram_id, is_trial)
+        log.info("Provisioned H1Cloud client %s for user %s (trial=%s)", email, telegram_id, is_trial)
         return sub
 
     async def renew(self, sub: Subscription, plan: Plan) -> Subscription:
-        """Extend an existing subscription by plan.days."""
-        existing_node = await self.client.get_client(sub.vpn_name)
+        now = int(time.time())
+        email = sub.client_email or sub.vpn_name
+        existing_node = await self.client.get_client(email)
         if existing_node is None:
-            # Client was removed on the node; recreate from scratch.
-            await self.client.create_client(
-                sub.vpn_name,
-                plan.days,
+            node_client = await self.client.create_client(
+                sub.vpn_name, plan.days + math.ceil(max(sub.expires_at - now, 0) / DAY),
                 traffic_limit_gb=plan.traffic_gb,
-                device_limit=plan.devices,
             )
         else:
-            await self.client.renew_client(sub.vpn_name, plan.days)
-
-        node_client = await self.client.get_client(sub.vpn_name)
-        uuid = str(node_client.get("uuid")) if node_client else sub.uuid
-        expires_at = max(sub.expires_at, int(time.time())) + plan.days * 86400
-        if node_client and node_client.get("expires_at"):
-            try:
-                expires_at = int(node_client["expires_at"])
-            except (TypeError, ValueError):
-                pass
-
-        await self.db.update_subscription(sub.id, expires_at=expires_at, uuid=uuid)
-        sub.expires_at = expires_at
-        sub.uuid = uuid
-        log.info("Renewed %s for user %s", sub.vpn_name, sub.telegram_id)
+            remaining = max(sub.expires_at - now, 0)
+            days = plan.days + math.ceil(remaining / DAY)
+            node_client = await self.client.renew_client(
+                email, days, traffic_limit_gb=plan.traffic_gb
+            )
+        returned_email = node_client.get("email") or (existing_node or {}).get("email")
+        if not isinstance(returned_email, str) or not returned_email.strip():
+            raise H1CloudError("H1Cloud API did not return client.email", "missing_email")
+        returned_email = returned_email.strip()
+        node_uuid = node_client.get("uuid") or (existing_node or {}).get("uuid") or sub.uuid
+        expiry = _expiry_timestamp(node_client.get("expires_at") or node_client.get("expire_at"))
+        if expiry is None:
+            expiry = now + days * DAY
+        await self.db.update_subscription(sub.id, expires_at=expiry,
+            uuid=str(node_uuid) if node_uuid else None, client_email=returned_email)
+        sub.expires_at = expiry
+        sub.uuid = str(node_uuid) if node_uuid else sub.uuid
+        sub.client_email = returned_email
         return sub
 
     async def links_for(self, sub: Subscription) -> list[str]:
         try:
-            return await self.client.get_links(sub.vpn_name)
+            return await self.client.get_links(sub.client_email or sub.vpn_name)
         except H1CloudError as exc:
-            log.warning("Failed to fetch links for %s: %s", sub.vpn_name, exc)
+            log.warning("Failed to fetch links for %s: %s", sub.client_email or sub.vpn_name, exc)
             return []
